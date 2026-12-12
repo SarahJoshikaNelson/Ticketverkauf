@@ -1,0 +1,35 @@
+package org.acme.ball.api;
+
+import java.util.List;
+import org.acme.ball.domain.Seat;
+
+/** Business error mapped to an HTTP status and a {@code {code, message}} body by {@link ApiExceptionMapper}. */
+public class ApiException extends RuntimeException {
+
+    public final int status;
+    public final String code;
+    public final List<Seat> seats;
+
+    public ApiException(int status, String code, String message) {
+        this(status, code, message, null);
+    }
+
+    public ApiException(int status, String code, String message, List<Seat> seats) {
+        super(message);
+        this.status = status;
+        this.code = code;
+        this.seats = seats;
+    }
+
+    public static ApiException badRequest(String code, String message) {
+        return new ApiException(400, code, message);
+    }
+
+    public static ApiException notFound(String message) {
+        return new ApiException(404, "NOT_FOUND", message);
+    }
+
+    public static ApiException conflict(String code, String message) {
+        return new ApiException(409, code, message);
+    }
+}

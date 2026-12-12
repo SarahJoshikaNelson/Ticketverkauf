@@ -1,0 +1,38 @@
+import { Inventory, Order, Seat } from '../models';
+
+/** The server's sample bookings (BallService.seedOrders), for unit tests. */
+export function seedOrders(): Order[] {
+  const names = ['Alex M.', 'Lena S.', 'Noah W.', 'Mia H.', 'Paul F.', 'Emma K.', 'Luca B.', 'Anna R.', 'Elias T.', 'Sophie L.', 'Ben D.', 'Marie G.', 'Theo P.', 'Laura N.', 'Felix A.', 'Hannah C.', 'Leo V.', 'Clara Z.'];
+  return names.map((name, i) => {
+    const type = i % 3 === 0 ? 'seated' : 'standing';
+    const qty = type === 'seated' ? 2 : (i % 4) + 1;
+    const seats: Seat[] = type === 'seated' ? [1, 2].map((seat) => ({ hall: Math.floor(i / 6), table: 1 + Math.floor((i % 6) / 3), seat })) : [];
+    return {
+      id: `DEMO-${String(i + 1).padStart(3, '0')}`,
+      name,
+      email: `beispiel${i + 1}@example.invalid`,
+      type,
+      qty,
+      seats,
+      amount: (type === 'seated' ? 45 : 35) * qty,
+      mode: i % 2 ? 'guest' : 'student',
+      status: i < 11 ? 'paid' : i < 16 ? 'payment' : 'email',
+      created: `2026-11-${20 + Math.floor(i / 3)}T${String(10 + (i % 9)).padStart(2, '0')}:00:00+01:00`,
+      seed: true,
+    };
+  });
+}
+
+export function inventoryFor(orders: Order[]): Inventory {
+  const active = orders.filter((o) => o.status !== 'cancelled');
+  return {
+    halls: ['Festsaal', 'Spiegelsaal', 'Gartensaal'],
+    prices: { standing: 35, seated: 45 },
+    standingCapacity: 600,
+    tablesPerHall: 4,
+    seatsPerTable: 8,
+    maxPerOrder: 6,
+    standingReserved: active.filter((o) => o.type === 'standing').reduce((n, o) => n + o.qty, 0),
+    occupiedSeats: active.flatMap((o) => o.seats),
+  };
+}
