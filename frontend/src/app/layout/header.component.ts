@@ -15,7 +15,7 @@ import { IconDirective } from './icon.directive';
         <a ballBrand></a>
         <nav class="desktop-nav" aria-label="Hauptnavigation">
           <a href="#home" [class.active]="active() === 'home'">Der Ball</a>
-          <a href="#tickets" [class.active]="active() === 'tickets'">Tickets &amp; Plätze</a>
+          <a href="#tickets" [class.active]="active() === 'tickets'">Tickets &amp; Sitzplätze</a>
           <a href="#gallery" [class.active]="active() === 'gallery'">Rückblick</a>
           <a href="https://www.htl-leonding.at/" target="_blank" rel="noopener noreferrer">Unsere HTL</a>
         </nav>
@@ -30,14 +30,13 @@ import { IconDirective } from './icon.directive';
         </div>
         <nav id="mobile-menu" class="mobile-menu" aria-label="Mobile Navigation" [hidden]="!menuOpen()">
           <a href="#home">Der Ball</a>
-          <a href="#tickets">Tickets &amp; Plätze</a>
+          <a href="#tickets">Tickets &amp; Sitzplätze</a>
           <a href="#gallery">Rückblick</a>
           <a href="#account">Meine Tickets</a>
           <a href="https://www.htl-leonding.at/" target="_blank" rel="noopener noreferrer">Unsere HTL</a>
         </nav>
       </div>
     </header>
-    <div class="demo-ribbon">INTERAKTIVER PROTOTYP · Beispieldaten &amp; simulierte E-Mails · <a href="#admin">Admin-Demo ansehen</a></div>
   `,
 })
 export class HeaderComponent {

@@ -12,7 +12,7 @@ export const seatLabel = (seat: Seat, halls: string[]): string =>
 
 export const seatKey = (s: Seat): string => `${s.hall}-${s.table}-${s.seat}`;
 
-export const typeLabel = (type: TicketType): string => (type === 'seated' ? 'Sitzplatz' : 'Stehplatz');
+export const typeLabel = (type: TicketType): string => (type === 'seated' ? 'Sitzplatz-Ticket' : 'Standard-Ticket');
 
 export const statusText: Record<OrderStatus, string> = {
   email: 'E-Mail unbestätigt',

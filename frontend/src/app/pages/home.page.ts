@@ -7,12 +7,11 @@ import { FooterComponent } from '../layout/footer.component';
 import { HeaderComponent } from '../layout/header.component';
 import { IconDirective } from '../layout/icon.directive';
 import { availabilityView } from './availability';
-import { AvailabilityOverviewComponent } from './availability-overview.component';
 import { MEMORIES } from './memories';
 
 @Component({
   selector: 'ball-home-page',
-  imports: [HeaderComponent, FooterComponent, IconDirective, AvailabilityOverviewComponent],
+  imports: [HeaderComponent, FooterComponent, IconDirective],
   host: { style: 'display: contents' },
   template: `
     <ball-header active="home" />
@@ -22,11 +21,6 @@ import { MEMORIES } from './memories';
           <p class="eyebrow">Der Maturaball der HTL Leonding</p>
           <h1 class="hero-title"><span class="cars">CARS</span><span class="main-title">5 Jahre auf<span>der Überholspur.</span></span></h1>
           <p class="hero-copy">Fünf Jahre Vollgas. Eine unvergessliche Nacht.<br>Feiern wir gemeinsam unsere Zielgerade.</p>
-          @if (ready()) {
-            <ball-availability-overview />
-          } @else {
-            <div class="notice" role="status">Die Ticketverfügbarkeit konnte gerade nicht geladen werden.</div>
-          }
           <div class="hero-buttons"><a class="button yellow" href="#tickets"><svg ballIcon="ticket"></svg> Jetzt Tickets sichern</a><a class="button outline" href="#gallery">Den letzten Ball entdecken</a></div>
           <div class="hero-stamp" aria-label="Fünf Jahre. Eine Nacht."><span>FÜNF JAHRE.</span><strong>EINE NACHT.</strong><span>UNSER FINALE.</span></div>
           <div class="racing-line"></div>
@@ -36,11 +30,6 @@ import { MEMORIES } from './memories';
         </div>
       </section>
       <div class="checker" aria-hidden="true"></div>
-      <div class="container intro-strip">
-        <div class="intro-item"><svg ballIcon="flag"></svg><div><strong>Eine Nacht. Unser Meilenstein.</strong><small>Von der ersten Klasse bis zur Ziellinie.</small></div></div>
-        <div class="intro-item"><svg ballIcon="seat"></svg><div><strong>Dein Platz im Palais.</strong><small>Stehplatz oder dein Lieblingsplatz im Saal.</small></div></div>
-        <div class="intro-item"><svg ballIcon="mail"></svg><div><strong>Einfach reserviert.</strong><small>E-Mail bestätigen, Zahlungsinfos erhalten.</small></div></div>
-      </div>
       <section class="section container">
         <div class="section-heading"><div><span class="eyebrow">Deine Eintrittskarte ins Finale</span><h2>Bereit für die <span class="serif">Zielgerade?</span></h2></div><p>Mittendrin auf der Tanzfläche oder mit festem Sitzplatz. Du entscheidest, wie du mit uns feierst.</p></div>
         @if (ready()) {
@@ -49,7 +38,7 @@ import { MEMORIES } from './memories';
               <article class="ticket-card">
                 <div>
                   <span class="ticket-icon"><svg [ballIcon]="type === 'seated' ? 'seat' : 'ticket'"></svg></span>
-                  <h3>{{ type === 'seated' ? 'Sitzplatz' : 'Stehplatz' }}</h3>
+                  <h3>{{ type === 'seated' ? 'Sitzplatz-Ticket' : 'Standard-Ticket' }}</h3>
                   <p>{{ type === 'seated' ? 'Dein reservierter Sitzplatz im Palais. Wähle Saal, Tisch und Platz direkt im Saalplan.' : 'Die ganze Nacht in Bewegung. Zugang zum Ball und freie Fahrt auf die Tanzfläche.' }}</p>
                   <span class="ticket-availability" [class.sold-out]="a.remaining(type) === 0">@if (a.remaining(type) === 0) {Ausverkauft} @else {Noch <b>{{ a.remaining(type) }}</b> {{ a.unitLabel(type, a.remaining(type)) }} verfügbar}</span>
                   <span class="badge">{{ type === 'seated' ? 'Inklusive frei wählbarem Sitzplatz' : 'Für alle, die mittendrin sein wollen' }}</span>

@@ -10,8 +10,8 @@ import { IconDirective } from '../layout/icon.directive';
     <div class="availability-overview" id="ticket-verfuegbarkeit" role="status">
       <div class="availability-overview-title"><svg ballIcon="ticket"></svg><span>Noch <strong>{{ total() }}</strong> {{ total() === 1 ? 'Ticket' : 'Tickets' }} verfügbar</span></div>
       <div class="availability-overview-details">
-        <span><b>{{ standing() }}</b> {{ standing() === 1 ? 'Stehplatz' : 'Stehplätze' }}</span>
-        <span><b>{{ seated() }}</b> {{ seated() === 1 ? 'Sitzplatz' : 'Sitzplätze' }}</span>
+        <span><b>{{ standing() }}</b> {{ standing() === 1 ? 'Standard-Ticket' : 'Standard-Tickets' }}</span>
+        <span><b>{{ seated() }}</b> {{ seated() === 1 ? 'Sitzplatz-Ticket' : 'Sitzplatz-Tickets' }}</span>
         <small>Demo-Bestand</small>
       </div>
     </div>

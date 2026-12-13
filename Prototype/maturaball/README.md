@@ -14,7 +14,7 @@ Danach <http://127.0.0.1:4173> öffnen. Keine Installation und kein Build erford
 
 ## Ausprobieren
 
-1. **Tickets & Plätze** öffnen, Stehplatz oder Sitzplatz auswählen. Direkt beim Ticketbutton im oberen Startseitenbereich und oben auf der Buchungsseite steht die Gesamtzahl der Resttickets mit Aufteilung in Steh- und Sitzplätze. Die Ticketkarten zeigen die Verfügbarkeit zusätzlich je Kategorie, die Saalauswahl je Saal. Offene Reservierungen sind abgezogen; Stornierungen geben die Plätze wieder frei. Der Beispielsitzplan bietet drei Säle, vier Tische je Saal und acht Plätze je Tisch. Pro Buchung sind bis zu sechs Tickets möglich.
+1. **Tickets & Sitzplätze** öffnen, Standard-Ticket oder Sitzplatz-Ticket auswählen. Oben auf der Buchungsseite steht die Gesamtzahl der Resttickets mit Aufteilung in Standard- und Sitzplatz-Tickets. Die Ticketkarten zeigen die Verfügbarkeit zusätzlich je Kategorie, die Saalauswahl je Saal. Offene Reservierungen sind abgezogen; Stornierungen geben die Plätze wieder frei. Der Beispielsitzplan bietet drei Säle, vier Tische je Saal und acht Plätze je Tisch. Pro Buchung sind bis zu sechs Tickets möglich.
 2. Als Gast Namen und E-Mail angeben oder den Schülerzugang mit einer Adresse unter `htl-leonding.ac.at` bzw. einer Subdomain ausprobieren. Die Domainprüfung ist ausschließlich eine Demo, keine Authentifizierung durch die Schule.
 3. Reservierung überprüfen und anfragen. Die lokale Demo-Nachricht bestätigen. Erst danach wird die Nachricht mit Zahlungsinformationen erzeugt.
 4. Unter **Meine Tickets** die Reservierung wieder öffnen. **Demo-Postfach** ist auch im Footer erreichbar.

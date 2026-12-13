@@ -58,8 +58,8 @@ import { StatusBadgeComponent } from './status-badge.component';
                 <section class="chart-card">
                   <div class="card-title"><h2>Ticketverteilung</h2><span>Bestätigte Tickets</span></div>
                   <div class="donut-row">
-                    <div class="donut" [style.background]="c.donut" role="img" [attr.aria-label]="c.standing + ' Stehplätze und ' + c.seated + ' Sitzplätze'"><span>{{ c.all }}<small>Tickets gesamt</small></span></div>
-                    <div class="chart-legend"><p><i></i>Stehplatz <strong>{{ c.standing }}</strong></p><p><i class="yellow"></i>Sitzplatz <strong>{{ c.seated }}</strong></p></div>
+                    <div class="donut" [style.background]="c.donut" role="img" [attr.aria-label]="c.standing + ' Standard-Tickets und ' + c.seated + ' Sitzplatz-Tickets'"><span>{{ c.all }}<small>Tickets gesamt</small></span></div>
+                    <div class="chart-legend"><p><i></i>Standard-Ticket <strong>{{ c.standing }}</strong></p><p><i class="yellow"></i>Sitzplatz-Ticket <strong>{{ c.seated }}</strong></p></div>
                   </div>
                   <p class="chart-foot">Sitzplatzbuchungen enthalten die Saal- und Platzzuordnung.</p>
                 </section>
@@ -168,7 +168,7 @@ export class AdminPage {
   readonly capacity = computed(() => {
     const active = this.admin.stats().active;
     const rows = [
-      { name: 'Stehplätze', used: countTickets(active.filter((o) => o.type === 'standing')), total: this.inventory.data()!.standingCapacity },
+      { name: 'Standard-Tickets', used: countTickets(active.filter((o) => o.type === 'standing')), total: this.inventory.data()!.standingCapacity },
       ...this.inventory.halls().map((name, hall) => ({
         name,
         used: active.reduce((n, o) => n + o.seats.filter((x) => x.hall === hall).length, 0),

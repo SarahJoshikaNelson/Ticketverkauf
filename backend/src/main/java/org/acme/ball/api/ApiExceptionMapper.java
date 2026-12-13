@@ -2,6 +2,7 @@ package org.acme.ball.api;
 
 import jakarta.ws.rs.core.Response;
 import org.acme.ball.dto.ErrorDto;
+import org.acme.ball.service.ApiException;
 import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
 
 public class ApiExceptionMapper {

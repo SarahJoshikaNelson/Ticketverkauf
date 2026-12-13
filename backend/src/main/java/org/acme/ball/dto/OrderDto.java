@@ -1,18 +1,15 @@
 package org.acme.ball.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.util.List;
-import org.acme.ball.domain.BookingMode;
-import org.acme.ball.domain.Order;
-import org.acme.ball.domain.OrderStatus;
-import org.acme.ball.domain.Seat;
-import org.acme.ball.domain.TicketType;
+import org.acme.ball.entity.BookingMode;
+import org.acme.ball.entity.OrderStatus;
+import org.acme.ball.entity.TicketType;
 
+/** {@code payment} is only present once the e-mail is confirmed (status {@code payment} or {@code paid}). */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record OrderDto(String id, String name, String email, BookingMode mode, TicketType type, int qty,
-                       List<Seat> seats, BigDecimal amount, OrderStatus status, String created, boolean seed) {
-
-    public static OrderDto of(Order o) {
-        return new OrderDto(o.id, o.name, o.email, o.mode, o.type, o.qty, o.seats, o.amount, o.status,
-            o.created, o.seed);
-    }
+                       List<SeatDto> seats, BigDecimal amount, OrderStatus status, String created, boolean seed,
+                       PaymentDto payment) {
 }

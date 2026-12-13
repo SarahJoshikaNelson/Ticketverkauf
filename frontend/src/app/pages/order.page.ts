@@ -40,9 +40,9 @@ export interface OrderResult {
               }
             </p>
             @if (o.status === 'email') {
-              <div class="email-preview"><div class="mail-meta">DEMO-E-MAIL · An: {{ o.email }}<br>Betreff: Bestätige deine E-Mail · {{ o.id }}</div><h3>Ein letzter Klick vor der Zielgeraden.</h3><p>Hallo {{ o.name }}, bestätige bitte deine E-Mail-Adresse für deine Reservierung von {{ o.qty }} {{ o.type === 'seated' ? 'Sitzplätzen' : 'Stehplatz-Tickets' }}.</p><button class="button" (click)="verify(o.id)" [disabled]="busy()">E-Mail in der Demo bestätigen</button><p class="small" style="margin-top:15px">Dieser Knopf simuliert den persönlichen Bestätigungslink aus einer E-Mail.</p></div>
+              <div class="email-preview"><div class="mail-meta">DEMO-E-MAIL · An: {{ o.email }}<br>Betreff: Bestätige deine E-Mail · {{ o.id }}</div><h3>Ein letzter Klick vor der Zielgeraden.</h3><p>Hallo {{ o.name }}, bestätige bitte deine E-Mail-Adresse für deine Reservierung von {{ o.qty }} {{ o.type === 'seated' ? 'Sitzplatz-Tickets' : 'Standard-Tickets' }}.</p><button class="button" (click)="verify(o.id)" [disabled]="busy()">E-Mail in der Demo bestätigen</button><p class="small" style="margin-top:15px">Dieser Knopf simuliert den persönlichen Bestätigungslink aus einer E-Mail.</p></div>
             } @else if (o.status !== 'cancelled') {
-              <div class="email-preview"><div class="mail-meta">DEMO-E-MAIL · An: {{ o.email }}<br>Betreff: Deine Zahlungsinformationen · {{ o.id }}</div><h3>Deine E-Mail ist bestätigt. Du bist fast dabei.</h3><p>Hallo {{ o.name }}, deine Reservierung ist eingegangen. Für {{ o.qty }} {{ o.type === 'seated' ? 'Sitzplätze' : 'Stehplatz-Tickets' }} beträgt der Gesamtbetrag <strong>{{ money(o.amount) }}</strong>.</p><dl class="review-list"><dt>Zahlungsreferenz</dt><dd>{{ o.id }}</dd><dt>Empfänger</dt><dd>Maturaballkomitee · Demo</dd><dt>IBAN</dt><dd>Wird vom Finanzteam hinterlegt</dd></dl><div class="notice">Keine Überweisung vornehmen. Im Prototyp werden weder eine echte Bankverbindung noch ein Zahlungsauftrag verwendet. Nach verbuchter Zahlung wäre das Ticket gültig.</div></div>
+              <div class="email-preview"><div class="mail-meta">DEMO-E-MAIL · An: {{ o.email }}<br>Betreff: Deine Zahlungsinformationen · {{ o.id }}</div><h3>Deine E-Mail ist bestätigt. Du bist fast dabei.</h3><p>Hallo {{ o.name }}, deine Reservierung ist eingegangen. Für {{ o.qty }} {{ o.type === 'seated' ? 'Sitzplatz-Tickets' : 'Standard-Tickets' }} beträgt der Gesamtbetrag <strong>{{ money(o.amount) }}</strong>.</p><dl class="review-list"><dt>Zahlungsreferenz</dt><dd>{{ o.id }}</dd><dt>Empfänger</dt><dd>Maturaballkomitee · Demo</dd><dt>IBAN</dt><dd>Wird vom Finanzteam hinterlegt</dd></dl><div class="notice">Keine Überweisung vornehmen. Im Prototyp werden weder eine echte Bankverbindung noch ein Zahlungsauftrag verwendet. Nach verbuchter Zahlung wäre das Ticket gültig.</div></div>
             }
             <a class="button light" style="margin-top:22px" href="#account">Meine Tickets ansehen</a>
           </section>
@@ -97,7 +97,7 @@ export class OrderPage {
       if (e.status === 0) {
         this.toast.show(NETWORK_ERROR_MESSAGE);
       } else {
-        this.toast.show('Diese Reservierung wurde bereits bearbeitet.');
+        this.toast.show(e.code === 'RESERVATION_EXPIRED' ? e.message : 'Diese Reservierung wurde bereits bearbeitet.');
         this.order.set(await this.api.order(id).catch(() => this.order()));
       }
     } finally {

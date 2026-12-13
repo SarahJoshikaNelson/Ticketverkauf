@@ -157,7 +157,7 @@ export class BookingStore {
     }
     if (d.type === 'seated' && d.seats.some((s) => this.inventory.isOccupied(s))) return this.seatTaken();
     if (d.type === 'standing' && d.qty > this.inventory.remaining('standing')) {
-      this.toast.show('Für diese Auswahl sind zu wenige Stehplätze frei.');
+      this.toast.show('Für diese Auswahl sind zu wenige Standard-Tickets verfügbar.');
       return;
     }
 
@@ -188,7 +188,7 @@ export class BookingStore {
         this.seatTaken();
       } else if (e.code === 'STANDING_UNAVAILABLE') {
         await this.inventory.load();
-        this.toast.show('Für diese Auswahl sind zu wenige Stehplätze frei.');
+        this.toast.show('Für diese Auswahl sind zu wenige Standard-Tickets verfügbar.');
       } else if (e.code === 'LOGIN_REQUIRED') {
         this.step.set(2);
         this.toast.show('Bitte melde dich zuerst mit deiner Schul-E-Mail an.');

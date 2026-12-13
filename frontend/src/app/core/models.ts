@@ -23,6 +23,19 @@ export interface Order {
   created: string;
   /** Sample booking (only visible in the admin area). */
   seed: boolean;
+  /** Bank-transfer details; present once the e-mail is confirmed (status `payment` or `paid`). */
+  payment?: Payment;
+}
+
+export interface Payment {
+  iban: string;
+  bic: string;
+  recipient: string;
+  /** Euros. */
+  amount: number;
+  reference: string;
+  /** Text of an EPC069-12 ("GiroCode") QR code. */
+  epcQrPayload: string;
 }
 
 export interface Mail {
@@ -50,6 +63,9 @@ export interface Inventory {
 export interface User {
   name: string;
   email: string;
+  /** Derived by the server from the school e-mail address. */
+  role?: 'student' | 'teacher' | 'guest' | 'admin';
+  isGraduatingClass?: boolean;
 }
 
 export interface Draft {

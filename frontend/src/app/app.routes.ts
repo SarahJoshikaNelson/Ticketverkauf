@@ -35,7 +35,7 @@ const home = { component: HomePage, title: '5 Jahre auf der Überholspur · HTL 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', ...home },
   { path: 'home', ...home },
-  { path: 'tickets', component: BookingPage, title: 'Tickets & Plätze · HTL Leonding', resolve: { inventory } },
+  { path: 'tickets', component: BookingPage, title: 'Tickets & Sitzplätze · HTL Leonding', resolve: { inventory } },
   { path: 'gallery', component: GalleryPage, title: 'Rückblick · HTL Leonding' },
   {
     path: 'account',

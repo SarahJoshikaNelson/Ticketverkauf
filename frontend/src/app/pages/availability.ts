@@ -6,6 +6,8 @@ export function availabilityView(inv: InventoryStore) {
   return {
     remaining: (type: TicketType) => inv.remaining(type),
     unitLabel: (type: TicketType, n: number) =>
-      type === 'standing' ? (n === 1 ? 'Stehplatz' : 'Stehplätze') : n === 1 ? 'Sitzplatz' : 'Sitzplätze',
+      type === 'standing'
+        ? n === 1 ? 'Standard-Ticket' : 'Standard-Tickets'
+        : n === 1 ? 'Sitzplatz-Ticket' : 'Sitzplatz-Tickets',
   };
 }

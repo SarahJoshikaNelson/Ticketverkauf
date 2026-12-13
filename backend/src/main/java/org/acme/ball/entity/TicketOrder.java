@@ -1,0 +1,97 @@
+package org.acme.ball.entity;
+
+import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OrderBy;
+import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A booking. {@code code} is the public booking number (e.g. {@code BALL-1A2B3C4D}); the numeric
+ * {@code id} stays internal. {@code seats} keeps the booked positions even after cancellation, while
+ * {@link Seat#heldBy} says who holds a seat right now.
+ */
+@Entity
+@Table(name = "ticket_order")
+public class TicketOrder extends PanacheEntityBase {
+
+    /** Identity column: seed rows use ids below 1000, generated rows start at 1000 (see import.sql). */
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    public Long id;
+
+    @Column(nullable = false, unique = true, length = 20)
+    public String code;
+
+    @Column(nullable = false, length = 100)
+    public String name;
+
+    @Column(nullable = false, length = 180)
+    public String email;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    public BookingMode mode;
+
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "category_id")
+    public TicketCategory category;
+
+    @Column(nullable = false)
+    public int qty;
+
+    /** Total in euros: category price × quantity, fixed when the order is placed. */
+    @Column(nullable = false, precision = 10, scale = 2)
+    public BigDecimal amount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    public OrderStatus status;
+
+    @Column(name = "created_at", nullable = false)
+    public Instant createdAt;
+
+    /** Sample booking from {@code import.sql}; only visible in the admin area. */
+    @Column(nullable = false)
+    public boolean seed;
+
+    /** Set when the order was cancelled because its seat reservation expired. */
+    @Column(name = "hold_expired", nullable = false)
+    public boolean holdExpired;
+
+    @Column(name = "idempotency_key", unique = true, length = 100)
+    public String idempotencyKey;
+
+    /** Bank-transfer reference, generated when the e-mail address is confirmed. */
+    @Column(name = "payment_reference", unique = true, length = 40)
+    public String paymentReference;
+
+    /** The school account the order was placed with ({@link BookingMode#STUDENT} only). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
+    public AppUser user;
+
+    @ManyToMany
+    @JoinTable(name = "order_seat", joinColumns = @JoinColumn(name = "order_id"),
+        inverseJoinColumns = @JoinColumn(name = "seat_id"))
+    @OrderBy("id")
+    public List<Seat> seats = new ArrayList<>();
+
+    public TicketType type() {
+        return category.type;
+    }
+}

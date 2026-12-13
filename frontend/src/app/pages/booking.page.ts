@@ -41,7 +41,7 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                   @if (d().type === 'standing') {
                     <div class="quantity-row"><span>Wie viele Tickets brauchst du?</span><div class="quantity"><button (click)="booking.changeQty(-1)" aria-label="Ein Ticket weniger" [disabled]="d().qty === 1">−</button><span aria-live="polite">{{ d().qty }}</span><button (click)="booking.changeQty(1)" aria-label="Ein Ticket mehr" [disabled]="d().qty >= maxStanding()">+</button></div></div>
                     @if (d().qty > a.remaining('standing')) {
-                      <p class="error" role="status">Für diese Anzahl sind nicht mehr genügend Stehplätze verfügbar. Bitte passe deine Auswahl an.</p>
+                      <p class="error" role="status">Für diese Anzahl sind nicht mehr genügend Standard-Tickets verfügbar. Bitte passe deine Auswahl an.</p>
                     }
                   } @else {
                     <div class="hall-tabs" aria-label="Saal wählen">
