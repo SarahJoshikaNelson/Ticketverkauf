@@ -1,18 +1,36 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { AdminStore, AdminTab } from '../core/admin.store';
-import { countTickets, money, shortDate, statusText, sumAmount, typeLabel } from '../core/format';
+import { AdminStore, AdminTab, AdminView } from '../core/admin.store';
+import { dateTime, money, paymentMethodText, ticketCounts, typeLabel } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
-import { OrderStatus } from '../core/models';
+import { Order, OrderStatus } from '../core/models';
 import { FooterComponent } from '../layout/footer.component';
 import { HeaderComponent } from '../layout/header.component';
 import { IconDirective } from '../layout/icon.directive';
 import { StatusBadgeComponent } from './status-badge.component';
 
+/** Seat state in the admin plan, from the order that holds the seat. */
+type SeatState = { order: Order; status: OrderStatus };
+
 @Component({
   selector: 'ball-admin-page',
   imports: [HeaderComponent, FooterComponent, IconDirective, StatusBadgeComponent],
   host: { style: 'display: contents' },
+  styles: `
+    .seat-btn.free:disabled { background: #fff; border-color: #a47880; color: var(--primary); }
+    .seat-btn.s-email { background: #e8edef; border-color: #8a9ca4; color: #3f525a; }
+    .seat-btn.s-payment { background: #fff0c1; border-color: #c9a440; color: #6b4f10; }
+    .seat-btn.s-paid { background: #2b632c; border-color: #2b632c; color: #fff; }
+    .seat-legend i.s-email { background: #e8edef; border-color: #8a9ca4; }
+    .seat-legend i.s-payment { background: #fff0c1; border-color: #c9a440; }
+    .seat-legend i.s-paid { background: #2b632c; border-color: #2b632c; }
+    .count-table td, .count-table th { text-align: right; }
+    .count-table td:first-child, .count-table th:first-child { text-align: left; }
+    .count-table tr.total td { font-weight: bold; border-bottom: 0; }
+    .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .table-action.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .view-tabs { margin: 0 0 16px; }
+  `,
   template: `
     <ball-header active="admin" />
     <main id="main" class="admin-shell">
@@ -21,98 +39,108 @@ import { StatusBadgeComponent } from './status-badge.component';
         @for (t of tabs; track t.id) {
           <button class="side-link" [class.active]="admin.tab() === t.id" (click)="admin.tab.set(t.id)"><svg [ballIcon]="t.icon"></svg>{{ t.label }}</button>
         }
-        <button class="side-link" (click)="modal.openInbox()"><svg ballIcon="mail"></svg>Demo-Postfach</button>
-        <div class="side-note">FINANZTEAM · DEMO<br>Dieser Bereich ist frei zugänglich und dient nur zur Vorschau.<br><br><a href="#home" class="text-link">Zur Ballwebsite</a></div>
+        <div class="side-note">FINANZTEAM<br>Zahlungen abgleichen und Eintrittskarten freigeben.<br><br><a href="#home" class="text-link">Zur Ballwebsite</a></div>
       </aside>
       <section class="admin-main">
-        <div class="admin-title"><div><h1>{{ title() }}</h1><p>Das Cockpit für euer Finanzteam · HTL Leonding Maturaball</p></div><button class="button light compact" (click)="admin.exportCsv()" [disabled]="!ready()"><svg ballIcon="download"></svg> CSV exportieren</button></div>
-        <p class="admin-notice"><svg ballIcon="info"></svg> Offene Admin-Demo mit Beispieldaten. Kein geschützter Verwaltungsbereich.</p>
+        <div class="admin-title"><div><h1>{{ admin.tab() === 'orders' ? 'Bestellungen im Blick.' : 'Alles auf einen Blick.' }}</h1><p>Das Cockpit für euer Finanzteam · HTL Leonding Maturaball</p></div><button class="button light compact" (click)="admin.exportCsv()" [disabled]="!ready()"><svg ballIcon="download"></svg> CSV exportieren</button></div>
+        <p class="admin-notice"><svg ballIcon="info"></svg> Achtung: Dieser Bereich ist noch nicht passwortgeschützt.</p>
         <div class="hall-tabs admin-mobile-tabs">
           @for (t of tabs; track t.id) {
             <button class="pill" [class.active]="admin.tab() === t.id" (click)="admin.tab.set(t.id)">{{ t.label }}</button>
           }
         </div>
         @if (!ready()) {
-          <div class="empty">Die Buchungen konnten gerade nicht geladen werden.<br><button class="text-link" (click)="reload()">Erneut versuchen</button></div>
+          <div class="empty">Die Bestellungen konnten gerade nicht geladen werden.<br><button class="text-link" (click)="reload()">Erneut versuchen</button></div>
         } @else {
-          @let s = admin.stats();
+          @let c = counts();
           <div class="metrics">
-            <article class="metric"><svg ballIcon="ticket"></svg><span class="metric-label">Bezahlte Tickets</span><strong>{{ countTickets(s.paid) }}</strong><small>{{ s.paid.length }} bezahlte Buchungen</small></article>
-            <article class="metric"><svg ballIcon="wallet"></svg><span class="metric-label">Zahlungseingänge</span><strong>{{ money(sumAmount(s.paid)) }}</strong><small>Nur als bezahlt markierte Beträge</small></article>
-            <article class="metric"><svg ballIcon="clock"></svg><span class="metric-label">Offene Zahlungen</span><strong>{{ money(sumAmount(s.open)) }}</strong><small>{{ s.open.length }} bestätigte Reservierungen</small></article>
-            <article class="metric"><svg ballIcon="mail"></svg><span class="metric-label">E-Mail unbestätigt</span><strong>{{ s.unverified.length }}</strong><small>{{ countTickets(s.unverified) }} Tickets noch unbestätigt</small></article>
+            <article class="metric"><svg ballIcon="ticket"></svg><span class="metric-label">Standard-Tickets verkauft</span><strong>{{ c.standing.paid }}</strong><small>{{ c.standing.payment + c.standing.email }} reserviert · {{ c.standing.free }} von {{ c.standing.capacity }} frei</small></article>
+            <article class="metric"><svg ballIcon="seat"></svg><span class="metric-label">Sitzplatz-Tickets verkauft</span><strong>{{ c.seated.paid }}</strong><small>{{ c.seated.payment + c.seated.email }} reserviert · {{ c.seated.free }} von {{ c.seated.capacity }} frei</small></article>
+            <article class="metric"><svg ballIcon="clock"></svg><span class="metric-label">Reserviert (offen)</span><strong>{{ c.all.payment + c.all.email }}</strong><small>{{ c.all.payment }} Zahlung offen · {{ c.all.email }} E-Mail unbestätigt</small></article>
+            <article class="metric"><svg ballIcon="wallet"></svg><span class="metric-label">Gedruckte Ballkarten</span><strong>{{ c.all.printed }}</strong><small>{{ c.all.printedPaid }} bezahlt · {{ c.all.printed - c.all.printedPaid }} offen (+ {{ money(inventory.printedTicketFee()) }}/Ticket)</small></article>
           </div>
           @switch (admin.tab()) {
             @case ('overview') {
-              @let c = chart();
-              <div class="admin-charts">
-                <section class="chart-card">
-                  <div class="card-title"><h2>Bestätigte Tickets im Verlauf</h2><span>Letzte {{ c.days.length }} Buchungstage</span></div>
-                  <div class="bar-chart" role="img" [attr.aria-label]="c.aria">
-                    @for (d of c.days; track d.day) {
-                      <div class="bar-col"><span class="bar-value">{{ d.count }}</span><div class="bar" [style.height.px]="d.height"></div><span class="bar-label">{{ shortDate(d.day) }}</span></div>
+              <section class="chart-card" style="margin-top:22px">
+                <div class="card-title"><h2>Tickets im Detail</h2><span>Stornierte Bestellungen sind nicht enthalten</span></div>
+                <div class="table-scroll">
+                  <table class="count-table">
+                    <thead><tr><th>Kategorie</th><th>Verkauft (bezahlt)</th><th>Zahlung offen</th><th>E-Mail unbestätigt</th><th>Noch frei</th><th>Kapazität</th><th>davon gedruckt</th></tr></thead>
+                    <tbody>
+                      @for (row of countRows(); track row.label) {
+                        <tr [class.total]="row.label === 'Gesamt'"><td>{{ row.label }}</td><td>{{ row.c.paid }}</td><td>{{ row.c.payment }}</td><td>{{ row.c.email }}</td><td>{{ row.c.free }}</td><td>{{ row.c.capacity }}</td><td>{{ row.c.printed }}</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+                <p class="chart-foot" style="margin-top:14px">Zahlungseingänge gesamt: <strong>{{ money(paidSum()) }}</strong> · offen (E-Mail bestätigt): <strong>{{ money(openSum()) }}</strong></p>
+              </section>
+              <section class="chart-card" style="margin-top:22px">
+                <div class="card-title"><h2>Saalplan</h2><span>Sitzplätze nach Status · Klick öffnet die Bestellung</span></div>
+                <div class="hall-tabs" aria-label="Saal wählen" style="margin-top:0">
+                  @for (name of inventory.halls(); track name; let i = $index) {
+                    <button class="pill" [class.active]="hall() === i" (click)="hall.set(i)" [attr.aria-pressed]="hall() === i">{{ name }} <span class="hall-remaining">{{ hallFree(i) }} frei</span></button>
+                  }
+                </div>
+                <div class="hall-plan">
+                  <div class="stage">Tanzfläche / Bühne</div>
+                  <div class="tables">
+                    @for (table of inventory.tables(); track table) {
+                      <div class="table-wrap"><div class="seat-table"><span>Tisch {{ table }}</span>@for (seat of inventory.seatNumbers(); track seat) {
+                        @let st = seatState(table, seat);
+                        <button class="seat-btn" [class]="st ? 's-' + st.status : 'free'" [disabled]="!st" (click)="st && modal.open({ kind: 'admin-order', id: st.order.id })" [attr.title]="seatTitle(table, seat)" [attr.aria-label]="seatTitle(table, seat)">{{ seat }}</button>
+                      }</div></div>
                     }
                   </div>
-                  <p class="chart-foot">Bezahlte Tickets und Reservierungen mit bestätigter E-Mail.</p>
-                </section>
-                <section class="chart-card">
-                  <div class="card-title"><h2>Ticketverteilung</h2><span>Bestätigte Tickets</span></div>
-                  <div class="donut-row">
-                    <div class="donut" [style.background]="c.donut" role="img" [attr.aria-label]="c.standing + ' Standard-Tickets und ' + c.seated + ' Sitzplatz-Tickets'"><span>{{ c.all }}<small>Tickets gesamt</small></span></div>
-                    <div class="chart-legend"><p><i></i>Standard-Ticket <strong>{{ c.standing }}</strong></p><p><i class="yellow"></i>Sitzplatz-Ticket <strong>{{ c.seated }}</strong></p></div>
-                  </div>
-                  <p class="chart-foot">Sitzplatzbuchungen enthalten die Saal- und Platzzuordnung.</p>
-                </section>
-              </div>
-            }
-            @case ('finance') {
-              <div class="stat-block">
-                <section class="chart-card">
-                  <div class="card-title"><h2>Auslastung nach Bereich</h2><span>Beispielkapazitäten</span></div>
-                  @for (x of capacity(); track x.name) {
-                    <div class="progress-row"><p><span>{{ x.name }}</span><span>{{ x.used }} / {{ x.total }}</span></p><div class="progress-track"><div class="progress-fill" [style.width.%]="x.percent"></div></div></div>
-                  }
-                  <p class="small muted">Inklusive unbestätigter Demo-Reservierungen. Echte Kapazitäten und Reservierungsfristen müssen festgelegt werden.</p>
-                </section>
-                <section class="chart-card">
-                  <div class="card-title"><h2>Abstimmung fürs Finanzteam</h2></div>
-                  <dl class="review-list"><dt>Bereits eingegangene Zahlungen</dt><dd>{{ money(sumAmount(s.paid)) }}</dd><dt>Ausstehend nach E-Mail-Bestätigung</dt><dd>{{ money(sumAmount(s.open)) }}</dd><dt>Potenzial unbestätigter Reservierungen</dt><dd>{{ money(sumAmount(s.unverified)) }} · kein Zahlungseingang</dd><dt>Stornierte Buchungen</dt><dd>{{ cancelledCount() }}</dd></dl>
-                  <div class="notice">Zahlungseingänge werden in der Demo manuell markiert. Es gibt keine Bankanbindung. Der CSV-Export berücksichtigt die aktuelle Suche und den Statusfilter.</div>
-                  <button class="button light" (click)="admin.exportCsv()"><svg ballIcon="download"></svg> CSV exportieren</button>
-                </section>
-              </div>
+                  <div class="seat-legend"><span><i></i>Frei</span><span><i class="s-email"></i>Reserviert (E-Mail unbestätigt)</span><span><i class="s-payment"></i>Gebucht, Zahlung offen</span><span><i class="s-paid"></i>Bezahlt</span></div>
+                </div>
+              </section>
             }
             @default {
-              <div style="height:22px"></div>
+              <section class="table-card" style="margin-top:22px">
+                <div class="table-toolbar">
+                  <h2>Bestellungen</h2>
+                  <div class="filters">
+                    <input id="admin-search" class="search" aria-label="Bestellungen durchsuchen" placeholder="Name, E-Mail oder Bestellnr." [value]="admin.search()" (input)="admin.search.set(value($event))">
+                  </div>
+                </div>
+                <div class="hall-tabs view-tabs" role="tablist" aria-label="Ansicht wählen">
+                  @for (v of views; track v.id) {
+                    <button class="pill" role="tab" [class.active]="admin.filter() === v.id" [attr.aria-selected]="admin.filter() === v.id" (click)="admin.filter.set(v.id)">{{ v.label }} <span class="hall-remaining">{{ viewCount(v.id) }}</span></button>
+                  }
+                </div>
+                <div class="table-scroll" tabindex="0" role="region" aria-label="Bestellungen – horizontal scrollbar">
+                  <table>
+                    <thead><tr><th>Bestellung</th><th>Name / E-Mail</th><th>Tickets</th><th>Betrag</th><th>Status</th><th>{{ admin.filter() === 'paid' ? 'Bezahlt am ▼' : 'Bezahlt am' }}</th><th>Aktionen</th></tr></thead>
+                    <tbody id="order-rows">
+                      @for (o of admin.filtered(); track o.id) {
+                        <tr>
+                          <td><strong>{{ o.id }}</strong><small>Bestellt {{ dateTime(o.created) }}</small></td>
+                          <td>{{ o.name }}<small>{{ o.email }}</small></td>
+                          <td>{{ o.qty }} × {{ typeLabel(o.type) }}<small>{{ o.printed ? 'inkl. ' + o.qty + ' gedruckte Ballkarten (+ ' + money(o.printFee) + ')' : 'Nur digital' }}</small></td>
+                          <td>{{ money(o.amount) }}@if (o.printed) {<small>inkl. gedruckter Ballkarten</small>}</td>
+                          <td><span ballStatusBadge [status]="o.status"></span>@if (o.status === 'payment') {<small>E-Mail bestätigt</small>}</td>
+                          <td>@if (o.paidAt) {{{ dateTime(o.paidAt) }}<small>{{ o.paymentMethod ? paymentMethodText[o.paymentMethod] : '' }}</small>} @else {–}</td>
+                          <td><div class="row-actions">
+                            @if (o.status === 'payment') {
+                              <button class="table-action primary" (click)="modal.open({ kind: 'payment-confirm', id: o.id })">Zahlung bestätigen</button>
+                            }
+                            @if (o.status !== 'cancelled') {
+                              <button class="table-action" (click)="modal.open({ kind: 'cancel-confirm', id: o.id })">Stornieren</button>
+                            }
+                            <button class="table-action" (click)="modal.open({ kind: 'admin-order', id: o.id })">Details</button>
+                          </div></td>
+                        </tr>
+                      } @empty {
+                        <tr><td colspan="7">Keine Bestellungen in dieser Ansicht.</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+                <p class="table-count" id="table-count">{{ admin.filtered().length }} von {{ admin.orders().length }} Bestellungen · CSV-Export enthält die aktuelle Ansicht</p>
+              </section>
             }
           }
-          <section class="table-card">
-            <div class="table-toolbar">
-              <h2>Alle Buchungen</h2>
-              <div class="filters">
-                <input id="admin-search" class="search" aria-label="Buchungen durchsuchen" placeholder="Name, E-Mail oder Buchungsnr." [value]="admin.search()" (input)="admin.search.set(value($event))">
-                <select id="admin-filter" class="filter-select" aria-label="Nach Status filtern" (change)="admin.filter.set($any(value($event)))">
-                  <option value="all" [selected]="admin.filter() === 'all'">Alle Status</option>
-                  @for (st of statuses; track st.value) {
-                    <option [value]="st.value" [selected]="admin.filter() === st.value">{{ st.label }}</option>
-                  }
-                </select>
-              </div>
-            </div>
-            <div class="table-scroll" tabindex="0" role="region" aria-label="Buchungen – horizontal scrollbar">
-              <table>
-                <thead><tr><th>Buchung</th><th>Name / E-Mail</th><th>Tickets</th><th>Betrag</th><th>Status</th><th>Aktion</th></tr></thead>
-                <tbody id="order-rows">
-                  @for (o of admin.filtered(); track o.id) {
-                    <tr><td><strong>{{ o.id }}</strong><small>{{ o.seed ? 'Beispielbuchung' : 'Deine Demo-Buchung' }}</small></td><td>{{ o.name }}<small>{{ o.email }}</small></td><td>{{ o.qty }} × {{ typeLabel(o.type) }}</td><td>{{ money(o.amount) }}</td><td><span ballStatusBadge [status]="o.status"></span></td><td><button class="table-action" (click)="modal.open({ kind: 'admin-order', id: o.id })">Details</button></td></tr>
-                  } @empty {
-                    <tr><td colspan="6">Keine Buchungen für diese Suche gefunden.</td></tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-            <p class="table-count" id="table-count">{{ admin.filtered().length }} von {{ admin.orders().length }} Buchungen · ausschließlich Demo-Daten</p>
-          </section>
         }
       </section>
     </main>
@@ -128,62 +156,75 @@ export class AdminPage {
   readonly loaded = input(false);
   private readonly reloaded = signal(false);
   readonly ready = computed(() => (this.loaded() || this.reloaded()) && this.inventory.data() !== null);
+  readonly hall = signal(0);
 
   readonly tabs: { id: AdminTab; icon: string; label: string }[] = [
     { id: 'overview', icon: 'chart', label: 'Übersicht' },
-    { id: 'orders', icon: 'ticket', label: 'Buchungen' },
-    { id: 'finance', icon: 'wallet', label: 'Finanzen & Säle' },
+    { id: 'orders', icon: 'ticket', label: 'Bestellungen' },
   ];
-  readonly statuses = (Object.entries(statusText) as [OrderStatus, string][]).map(([value, label]) => ({ value, label }));
-  readonly title = computed(() =>
-    this.admin.tab() === 'orders'
-      ? 'Buchungen im Blick.'
-      : this.admin.tab() === 'finance'
-        ? 'Zahlen auf der Zielgeraden.'
-        : 'Alles auf einen Blick.',
-  );
+  readonly views: { id: AdminView; label: string }[] = [
+    { id: 'all', label: 'Alle Bestellungen' },
+    { id: 'paid', label: 'Bezahlte Tickets' },
+    { id: 'payment', label: 'Zahlung offen' },
+    { id: 'email', label: 'E-Mail unbestätigt' },
+  ];
 
-  /** Confirmed tickets (paid or e-mail verified) per booking day, last 7 days, plus type split. */
-  readonly chart = computed(() => {
-    const confirmed = this.admin.stats().confirmed;
-    const standing = countTickets(confirmed.filter((o) => o.type === 'standing'));
-    const seated = countTickets(confirmed.filter((o) => o.type === 'seated'));
-    const all = standing + seated;
-    const perDay = new Map<string, number>();
-    confirmed.forEach((o) => perDay.set(o.created.slice(0, 10), (perDay.get(o.created.slice(0, 10)) ?? 0) + o.qty));
-    const keys = [...perDay.keys()].sort().slice(-7);
-    const max = Math.max(1, ...keys.map((d) => perDay.get(d)!));
-    const share = all ? (standing / all) * 100 : 0;
+  readonly counts = computed(() => {
+    const orders = this.admin.orders();
+    const standingCapacity = this.inventory.data()!.standingCapacity;
+    const seatedCapacity = this.inventory.seatedCapacity();
     return {
-      standing,
-      seated,
-      all,
-      days: keys.map((day) => ({ day, count: perDay.get(day)!, height: Math.max(2, (perDay.get(day)! / max) * 135) })),
-      aria: keys.map((d) => `${d}: ${perDay.get(d)} Tickets`).join(', '),
-      donut: `conic-gradient(var(--primary) 0 ${share}%,var(--yellow) ${share}% 100%)`,
+      standing: ticketCounts(orders, 'standing', standingCapacity),
+      seated: ticketCounts(orders, 'seated', seatedCapacity),
+      all: ticketCounts(orders, null, standingCapacity + seatedCapacity),
     };
   });
-
-  /** Includes unverified reservations, since they hold seats. */
-  readonly capacity = computed(() => {
-    const active = this.admin.stats().active;
-    const rows = [
-      { name: 'Standard-Tickets', used: countTickets(active.filter((o) => o.type === 'standing')), total: this.inventory.data()!.standingCapacity },
-      ...this.inventory.halls().map((name, hall) => ({
-        name,
-        used: active.reduce((n, o) => n + o.seats.filter((x) => x.hall === hall).length, 0),
-        total: this.inventory.seatsPerHall(),
-      })),
+  readonly countRows = computed(() => {
+    const c = this.counts();
+    return [
+      { label: 'Standard-Ticket', c: c.standing },
+      { label: 'Sitzplatz-Ticket', c: c.seated },
+      { label: 'Gesamt', c: c.all },
     ];
-    return rows.map((r) => ({ ...r, percent: Math.min(100, (r.used / r.total) * 100) }));
   });
-  readonly cancelledCount = computed(() => this.admin.orders().filter((o) => o.status === 'cancelled').length);
+  readonly paidSum = computed(() => this.sum('paid'));
+  readonly openSum = computed(() => this.sum('payment'));
+
+  /** Seat key `hall-table-seat` → the non-cancelled order holding it. */
+  private readonly seatMap = computed(() => {
+    const map = new Map<string, SeatState>();
+    for (const order of this.admin.orders()) {
+      if (order.status === 'cancelled') continue;
+      for (const s of order.seats) map.set(`${s.hall}-${s.table}-${s.seat}`, { order, status: order.status });
+    }
+    return map;
+  });
 
   readonly money = money;
-  readonly sumAmount = sumAmount;
-  readonly countTickets = countTickets;
-  readonly shortDate = shortDate;
+  readonly dateTime = dateTime;
   readonly typeLabel = typeLabel;
+  readonly paymentMethodText = paymentMethodText;
+
+  seatState(table: number, seat: number): SeatState | undefined {
+    return this.seatMap().get(`${this.hall()}-${table}-${seat}`);
+  }
+
+  seatTitle(table: number, seat: number): string {
+    const place = `${this.inventory.halls()[this.hall()]}, Tisch ${table}, Platz ${seat}`;
+    const st = this.seatState(table, seat);
+    if (!st) return `${place}: frei`;
+    const what = st.status === 'paid' ? 'bezahlt' : st.status === 'payment' ? 'gebucht, Zahlung offen' : 'reserviert, E-Mail unbestätigt';
+    return `${place}: ${what} – ${st.order.name} (${st.order.id})`;
+  }
+
+  hallFree(hall: number): number {
+    const taken = [...this.seatMap().keys()].filter((k) => k.startsWith(`${hall}-`)).length;
+    return this.inventory.seatsPerHall() - taken;
+  }
+
+  viewCount(view: AdminView): number {
+    return view === 'all' ? this.admin.orders().length : this.admin.orders().filter((o) => o.status === view).length;
+  }
 
   async reload(): Promise<void> {
     const [ok] = await Promise.all([this.admin.load(), this.inventory.load()]);
@@ -192,5 +233,9 @@ export class AdminPage {
 
   value(event: Event): string {
     return (event.target as HTMLInputElement).value;
+  }
+
+  private sum(status: OrderStatus): number {
+    return this.admin.orders().filter((o) => o.status === status).reduce((n, o) => n + o.amount, 0);
   }
 }

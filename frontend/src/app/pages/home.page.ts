@@ -24,7 +24,7 @@ import { MEMORIES } from './memories';
           <div class="hero-buttons"><a class="button yellow" href="#tickets"><svg ballIcon="ticket"></svg> Jetzt Tickets sichern</a><a class="button outline" href="#gallery">Den letzten Ball entdecken</a></div>
           <div class="hero-stamp" aria-label="Fünf Jahre. Eine Nacht."><span>FÜNF JAHRE.</span><strong>EINE NACHT.</strong><span>UNSER FINALE.</span></div>
           <div class="racing-line"></div>
-          <div class="hero-art"><img src="assets/grand-tourer.svg" alt="Markenfreier weißer Sportwagen, eigens für den Prototyp illustriert"></div>
+          <div class="hero-art"><img src="assets/grand-tourer.svg" alt="Markenfreier weißer Sportwagen"></div>
           <div class="hero-bottom"><span><svg ballIcon="pin"></svg> Im Palais</span><span><svg ballIcon="calendar"></svg> Termin folgt</span><span><svg ballIcon="spark"></svg> Black Tie. Full Speed.</span></div>
           <span class="hero-edition">LEONDING · THE GRADUATION EDITION</span>
         </div>
@@ -44,7 +44,7 @@ import { MEMORIES } from './memories';
                   <span class="badge">{{ type === 'seated' ? 'Inklusive frei wählbarem Sitzplatz' : 'Für alle, die mittendrin sein wollen' }}</span>
                 </div>
                 <div class="ticket-right">
-                  <div class="price">{{ money(inventory.prices()[type]) }}<small>pro Person · Demopreis</small></div>
+                  <div class="price">{{ money(inventory.prices()[type]) }}<small>pro Person</small></div>
                   <button class="button" [class.light]="type === 'standing'" (click)="booking.startTicket(type)" [disabled]="a.remaining(type) === 0">{{ a.remaining(type) === 0 ? 'Ausverkauft' : 'Ticket auswählen' }}</button>
                 </div>
               </article>
@@ -53,7 +53,6 @@ import { MEMORIES } from './memories';
         } @else {
           <div class="empty">Die Tickets konnten gerade nicht geladen werden.<br><a href="#tickets" class="text-link">Zur Ticketbuchung</a></div>
         }
-        <div class="note-line"><svg ballIcon="info"></svg> Beispielpreise im Prototyp. Termin, Preise und Saalaufteilung werden noch bestätigt.</div>
       </section>
       <section class="memory-section">
         <div class="container section">

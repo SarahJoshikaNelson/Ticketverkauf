@@ -40,7 +40,7 @@ public class InventoryService {
         TicketCategory seated = category(TicketType.SEATED);
         return new InventoryDto(tables.hallNames(), new InventoryDto.Prices(standing.price, seated.price),
             standing.quota, tables.maxTableNumber(), seatRepository.maxSeatNumber(), config.maxPerOrder(),
-            orders.activeQuantity(TicketType.STANDING), seats.occupied(Instant.now()));
+            orders.activeQuantity(TicketType.STANDING), seats.occupied(Instant.now()), config.printedTicketFee());
     }
 
     private TicketCategory category(TicketType type) {

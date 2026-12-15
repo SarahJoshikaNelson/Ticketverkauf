@@ -1,6 +1,6 @@
 import { Inventory, Order, Seat } from '../models';
 
-/** The server's sample bookings (BallService.seedOrders), for unit tests. */
+/** Sample orders for unit tests. */
 export function seedOrders(): Order[] {
   const names = ['Alex M.', 'Lena S.', 'Noah W.', 'Mia H.', 'Paul F.', 'Emma K.', 'Luca B.', 'Anna R.', 'Elias T.', 'Sophie L.', 'Ben D.', 'Marie G.', 'Theo P.', 'Laura N.', 'Felix A.', 'Hannah C.', 'Leo V.', 'Clara Z.'];
   return names.map((name, i) => {
@@ -14,11 +14,12 @@ export function seedOrders(): Order[] {
       type,
       qty,
       seats,
+      printed: false,
+      printFee: 0,
       amount: (type === 'seated' ? 45 : 35) * qty,
       mode: i % 2 ? 'guest' : 'student',
       status: i < 11 ? 'paid' : i < 16 ? 'payment' : 'email',
       created: `2026-11-${20 + Math.floor(i / 3)}T${String(10 + (i % 9)).padStart(2, '0')}:00:00+01:00`,
-      seed: true,
     };
   });
 }
@@ -34,5 +35,6 @@ export function inventoryFor(orders: Order[]): Inventory {
     maxPerOrder: 6,
     standingReserved: active.filter((o) => o.type === 'standing').reduce((n, o) => n + o.qty, 0),
     occupiedSeats: active.flatMap((o) => o.seats),
+    printedTicketFee: 1.5,
   };
 }

@@ -16,12 +16,13 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * A simulated e-mail. Nothing is sent; the demo inbox shows these. The random UUID doubles as the
+ * Log of an e-mail that was sent. For login mails the random UUID is also the secret of the login
+ * link ({@code #login/<id>}), so it must not be guessable and is never returned by the API. The random UUID doubles as the
  * secret of a login link, so it must not be guessable.
  */
 @Entity
-@Table(name = "simulated_mail")
-public class SimulatedMail extends PanacheEntityBase {
+@Table(name = "sent_mail")
+public class SentMail extends PanacheEntityBase {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -33,6 +34,9 @@ public class SimulatedMail extends PanacheEntityBase {
 
     @Column(nullable = false, length = 180)
     public String email;
+
+    @Column(nullable = false, length = 200)
+    public String subject;
 
     /** Recipient name (login mails only). */
     @Column(length = 100)

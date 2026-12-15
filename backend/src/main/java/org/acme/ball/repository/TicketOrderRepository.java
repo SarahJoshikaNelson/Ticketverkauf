@@ -2,6 +2,7 @@ package org.acme.ball.repository;
 
 import io.quarkus.hibernate.orm.panache.PanacheRepository;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -14,6 +15,11 @@ public class TicketOrderRepository implements PanacheRepository<TicketOrder> {
 
     public Optional<TicketOrder> findByCode(String code) {
         return find("code", code).firstResultOptional();
+    }
+
+    /** Row-locks the order, so two simultaneous clicks cannot both send the same e-mail. */
+    public Optional<TicketOrder> findByCodeForUpdate(String code) {
+        return find("code", code).withLock(LockModeType.PESSIMISTIC_WRITE).firstResultOptional();
     }
 
     public Optional<TicketOrder> findByIdempotencyKey(String key) {
@@ -43,11 +49,11 @@ public class TicketOrderRepository implements PanacheRepository<TicketOrder> {
             .getResultList();
     }
 
-    /** The given orders, excluding sample bookings. */
+    /** The given orders, oldest first. */
     public List<TicketOrder> findPublicByCodes(Collection<String> codes) {
         if (codes.isEmpty()) {
             return List.of();
         }
-        return list("code in ?1 and seed = false order by id", codes);
+        return list("code in ?1 order by id", codes);
     }
 }

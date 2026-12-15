@@ -2,6 +2,8 @@ package org.acme.ball.service;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import java.math.RoundingMode;
+import java.text.Normalizer;
+import java.util.Locale;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.PaymentDto;
 import org.acme.ball.entity.OrderStatus;
@@ -28,17 +30,44 @@ public class PaymentService {
         if (!payable || order.paymentReference == null) {
             return null;
         }
-        return new PaymentDto(config.iban(), config.bic(), config.recipient(), order.amount,
-            order.paymentReference, epcQrPayload(order));
+        return new PaymentDto(iban(), config.bic(), config.recipient(), order.amount, order.paymentReference,
+            purpose(order), epcQrPayload(order));
+    }
+
+    /** The Verwendungszweck: full name and booking number, e.g. {@code Max Muster BALL-1A2B3C4D}. */
+    public static String purpose(TicketOrder order) {
+        return order.name.trim() + " " + order.code;
     }
 
     /**
-     * EPC069-12 SEPA credit transfer payload, version 002, UTF-8: service tag, BIC, recipient, IBAN,
-     * amount, empty purpose and structured reference, then the reference as remittance text.
+     * EPC069-12 SEPA credit transfer ("GiroCode"), version 002, character set 1 (UTF-8), lines
+     * separated by LF and no trailing newline:
+     * <pre>
+     * BCD / 002 / 1 / SCT / BIC / recipient / IBAN / EUR&lt;amount&gt; / purpose code (empty) /
+     * structured reference (empty) / remittance text (max. 140)
+     * </pre>
+     * The remittance text is the Verwendungszweck, transliterated to ASCII (ä → ae, …) so the QR code
+     * needs no ECI header, which some banking apps cannot read.
      */
-    String epcQrPayload(TicketOrder order) {
-        String amount = "EUR" + order.amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString();
-        return String.join("\n", "BCD", "002", "1", "SCT", config.bic(), config.recipient(),
-            config.iban().replace(" ", ""), amount, "", "", order.paymentReference);
+    public String epcQrPayload(TicketOrder order) {
+        String amount = "EUR" + order.amount.setScale(2, RoundingMode.HALF_UP).toPlainString();
+        return String.join("\n", "BCD", "002", "1", "SCT", config.bic().trim(), truncate(config.recipient(), 70),
+            iban(), amount, "", "", truncate(ascii(purpose(order)), 140));
+    }
+
+    private String iban() {
+        return config.iban().replace(" ", "").toUpperCase(Locale.ROOT);
+    }
+
+    static String ascii(String s) {
+        String t = s.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
+            .replace("Ä", "Ae").replace("Ö", "Oe").replace("Ü", "Ue").replace("ß", "ss");
+        t = Normalizer.normalize(t, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        return t.replaceAll("[^\\x20-\\x7E]", "").replaceAll("\\s+", " ").trim();
+    }
+
+    private static String truncate(String s, int max) {
+        String t = s.trim();
+        return t.length() <= max ? t : t.substring(0, max);
     }
 }

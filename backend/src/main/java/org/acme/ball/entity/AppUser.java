@@ -11,7 +11,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** A school account, created on the first confirmed demo login (or seeded, for the committee). */
+/** A school account, created on the first confirmed login link (or seeded, for the committee). */
 @Entity
 @Table(name = "app_user")
 public class AppUser extends PanacheEntityBase {

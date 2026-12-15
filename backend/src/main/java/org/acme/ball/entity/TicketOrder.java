@@ -54,9 +54,17 @@ public class TicketOrder extends PanacheEntityBase {
     @Column(nullable = false)
     public int qty;
 
-    /** Total in euros: category price × quantity, fixed when the order is placed. */
+    /** Total in euros: category price × quantity plus {@link #printFee}, fixed when the order is placed. */
     @Column(nullable = false, precision = 10, scale = 2)
     public BigDecimal amount;
+
+    /** Printed tickets to pick up, in addition to the digital ones (surcharge per ticket). */
+    @Column(nullable = false)
+    public boolean printed;
+
+    /** Surcharge for the printed tickets (fee × quantity), included in {@link #amount}; 0 without. */
+    @Column(name = "print_fee", nullable = false, precision = 10, scale = 2)
+    public BigDecimal printFee = BigDecimal.ZERO;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -65,9 +73,13 @@ public class TicketOrder extends PanacheEntityBase {
     @Column(name = "created_at", nullable = false)
     public Instant createdAt;
 
-    /** Sample booking from {@code import.sql}; only visible in the admin area. */
-    @Column(nullable = false)
-    public boolean seed;
+    /** When an admin recorded the payment. */
+    @Column(name = "paid_at")
+    public Instant paidAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", length = 20)
+    public PaymentMethod paymentMethod;
 
     /** Set when the order was cancelled because its seat reservation expired. */
     @Column(name = "hold_expired", nullable = false)

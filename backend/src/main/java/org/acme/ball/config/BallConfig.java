@@ -2,6 +2,7 @@ package org.acme.ball.config;
 
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithDefault;
+import java.math.BigDecimal;
 
 /** Static event settings from the {@code ball.*} keys in {@code application.properties}. */
 @ConfigMapping(prefix = "ball")
@@ -11,8 +12,14 @@ public interface BallConfig {
 
     Reservation reservation();
 
+    Mail mail();
+
     /** Two-digit enrollment year of the graduating class, e.g. {@code 22} for {@code if220123@…}. */
     int graduatingEnrollmentYear();
+
+    /** Surcharge per ticket for printed tickets to pick up, in euros. */
+    @WithDefault("1.50")
+    BigDecimal printedTicketFee();
 
     /** Maximum number of tickets (or seats) in one order. */
     @WithDefault("6")
@@ -36,5 +43,15 @@ public interface BallConfig {
         /** How often {@code SeatCleanupScheduler} looks for expired reservations, e.g. {@code 30s}. */
         @WithDefault("30s")
         String cleanupInterval();
+    }
+
+    interface Mail {
+        /** Address of the frontend, used for links in e-mails, e.g. {@code http://localhost:4200}. */
+        @WithDefault("http://localhost:4200")
+        String publicUrl();
+
+        /** Display name of the sender, e.g. {@code Maturaball HTL Leonding <absender@gmail.com>}. */
+        @WithDefault("Maturaball HTL Leonding")
+        String senderName();
     }
 }

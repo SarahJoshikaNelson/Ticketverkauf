@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, InjectionToken, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { CreateOrderRequest, Inventory, Mail, Order, Seat, User } from './models';
+import { CreateOrderRequest, Inventory, Order, PaymentMethod, Seat, User } from './models';
 
 export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL', {
   providedIn: 'root',
@@ -72,8 +72,9 @@ export class ApiService {
     );
   }
 
-  requestLogin(name: string, email: string): Promise<Mail> {
-    return this.call(firstValueFrom(this.http.post<Mail>(`${this.base}/login-requests`, { name, email })));
+  /** E-mails a one-time login link (`#login/<token>`) to the school address. */
+  requestLogin(name: string, email: string): Promise<void> {
+    return this.call(firstValueFrom(this.http.post<void>(`${this.base}/login-requests`, { name, email })));
   }
 
   confirmLogin(mailId: string): Promise<User> {
@@ -84,20 +85,23 @@ export class ApiService {
     );
   }
 
-  mails(ids: string[], orderIds: string[]): Promise<Mail[]> {
-    if (!ids.length && !orderIds.length) return Promise.resolve([]);
-    const params = new HttpParams({ fromObject: { id: ids, orderId: orderIds } });
-    return this.call(firstValueFrom(this.http.get<Mail[]>(`${this.base}/mail`, { params })));
+  /** URL of the GiroCode (EPC QR code) PNG for a confirmed order's bank transfer. */
+  paymentQrUrl(orderId: string): string {
+    return `${this.base}/orders/${encodeURIComponent(orderId)}/payment-qr`;
+  }
+
+  /** URL of a paid ticket's QR code image. */
+  ticketQrUrl(orderId: string, ticketId: string): string {
+    return `${this.base}/orders/${encodeURIComponent(orderId)}/tickets/${encodeURIComponent(ticketId)}/qr`;
   }
 
   adminOrders(): Promise<Order[]> {
     return this.call(firstValueFrom(this.http.get<Order[]>(`${this.base}/admin/orders`)));
   }
 
-  markPaid(id: string): Promise<Order> {
-    return this.call(
-      firstValueFrom(this.http.post<Order>(`${this.base}/admin/orders/${encodeURIComponent(id)}/payment`, {})),
-    );
+  markPaid(id: string, method: PaymentMethod): Promise<Order> {
+    const url = `${this.base}/admin/orders/${encodeURIComponent(id)}/payment`;
+    return this.call(firstValueFrom(this.http.post<Order>(url, {}, { params: { method } })));
   }
 
   cancelOrder(id: string): Promise<Order> {
@@ -106,7 +110,4 @@ export class ApiService {
     );
   }
 
-  resetDemo(): Promise<void> {
-    return this.call(firstValueFrom(this.http.post<void>(`${this.base}/demo/reset`, {})));
-  }
 }

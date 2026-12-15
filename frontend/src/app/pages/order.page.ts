@@ -1,9 +1,8 @@
-import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
-import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from '../core/api.service';
+import { Component, computed, inject, input } from '@angular/core';
+import { ApiService } from '../core/api.service';
 import { money, typeLabel } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { Order } from '../core/models';
-import { ToastService } from '../core/toast.service';
 import { FooterComponent } from '../layout/footer.component';
 import { HeaderComponent } from '../layout/header.component';
 import { IconDirective } from '../layout/icon.directive';
@@ -22,7 +21,7 @@ export interface OrderResult {
     <ball-header active="tickets" />
     @let o = order();
     @if (!o || !ready()) {
-      <main id="main" class="container section"><div class="empty">{{ result().failed || !ready() ? 'Die Reservierung konnte gerade nicht geladen werden.' : 'Diese Demo-Reservierung wurde nicht gefunden.' }}<br><a href="#tickets" class="text-link">Zur Ticketbuchung</a></div></main>
+      <main id="main" class="container section"><div class="empty">{{ result().failed || !ready() ? 'Die Reservierung konnte gerade nicht geladen werden.' : 'Diese Reservierung wurde nicht gefunden.' }}<br><a href="#tickets" class="text-link">Zur Ticketbuchung</a></div></main>
     } @else {
       <main id="main" class="container">
         <div class="page-head"></div>
@@ -33,28 +32,47 @@ export interface OrderResult {
             <h1 style="margin-top:17px">{{ headline() }}</h1>
             <p class="small muted">
               @switch (o.status) {
-                @case ('email') {Wir haben eine Demo-Bestätigung für <strong>{{ o.email }}</strong> vorbereitet. Bestätige sie unten, um deine Zahlungsinformationen zu erhalten.}
-                @case ('paid') {Die Demo-Zahlung ist als eingegangen markiert. Dein Ticket ist jetzt im Status „Bezahlt“.}
-                @case ('cancelled') {Deine Plätze sind in der Demo wieder freigegeben.}
-                @default {Die zweite Demo-E-Mail mit deinen Zahlungsinformationen findest du unten.}
+                @case ('email') {Wir haben dir eine E-Mail an <strong>{{ o.email }}</strong> geschickt. Klicke darin auf „Ja, Reservierung verbindlich bestätigen“ – danach bekommst du deine Rechnung.@if (o.type === 'seated') { Deine Sitzplätze bleiben bis dahin kurz für dich reserviert.}}
+                @case ('paid') {Deine Zahlung ist eingegangen. Deine Eintrittskarten haben wir an <strong>{{ o.email }}</strong> geschickt – du findest sie auch hier.}
+                @case ('cancelled') {Diese Reservierung ist storniert. Ihre Plätze wurden wieder freigegeben.}
+                @default {Deine Rechnung mit den Überweisungsdaten haben wir an <strong>{{ o.email }}</strong> geschickt. Sobald deine Zahlung eingegangen ist, bekommst du deine Eintrittskarten.}
               }
             </p>
             @if (o.status === 'email') {
-              <div class="email-preview"><div class="mail-meta">DEMO-E-MAIL · An: {{ o.email }}<br>Betreff: Bestätige deine E-Mail · {{ o.id }}</div><h3>Ein letzter Klick vor der Zielgeraden.</h3><p>Hallo {{ o.name }}, bestätige bitte deine E-Mail-Adresse für deine Reservierung von {{ o.qty }} {{ o.type === 'seated' ? 'Sitzplatz-Tickets' : 'Standard-Tickets' }}.</p><button class="button" (click)="verify(o.id)" [disabled]="busy()">E-Mail in der Demo bestätigen</button><p class="small" style="margin-top:15px">Dieser Knopf simuliert den persönlichen Bestätigungslink aus einer E-Mail.</p></div>
-            } @else if (o.status !== 'cancelled') {
-              <div class="email-preview"><div class="mail-meta">DEMO-E-MAIL · An: {{ o.email }}<br>Betreff: Deine Zahlungsinformationen · {{ o.id }}</div><h3>Deine E-Mail ist bestätigt. Du bist fast dabei.</h3><p>Hallo {{ o.name }}, deine Reservierung ist eingegangen. Für {{ o.qty }} {{ o.type === 'seated' ? 'Sitzplatz-Tickets' : 'Standard-Tickets' }} beträgt der Gesamtbetrag <strong>{{ money(o.amount) }}</strong>.</p><dl class="review-list"><dt>Zahlungsreferenz</dt><dd>{{ o.id }}</dd><dt>Empfänger</dt><dd>Maturaballkomitee · Demo</dd><dt>IBAN</dt><dd>Wird vom Finanzteam hinterlegt</dd></dl><div class="notice">Keine Überweisung vornehmen. Im Prototyp werden weder eine echte Bankverbindung noch ein Zahlungsauftrag verwendet. Nach verbuchter Zahlung wäre das Ticket gültig.</div></div>
+              <div class="notice"><svg ballIcon="mail"></svg> Keine E-Mail bekommen? Schau im Spam-Ordner nach.</div>
+            }
+            @if (o.status === 'paid' && o.printed) {
+              <div class="notice green"><svg ballIcon="ticket"></svg> Deine gedruckten Ballkarten kannst du bei unserem Ticketverkauf abholen. Bitte nenne dort deine Bestellnummer <strong>{{ o.id }}</strong>.</div>
+            }
+            @if (o.status === 'paid' && o.tickets?.length) {
+              <div class="email-preview"><h3>Deine Eintrittskarten.</h3><p>Zeig beim Einlass einfach den QR-Code vor. Jeder Code gilt für genau eine Person.</p>
+                @for (t of o.tickets; track t.id; let i = $index) {
+                  <dl class="review-list"><dt>Ticket {{ i + 1 }} von {{ o.tickets!.length }}</dt><dd>{{ typeLabel(o.type) }}@if (t.seatLabel) { · {{ t.seatLabel }}}</dd><dt>Ticket-ID</dt><dd><strong>{{ t.id }}</strong></dd><dt>QR-Code</dt><dd><img [src]="api.ticketQrUrl(o.id, t.id)" width="140" height="140" [alt]="'QR-Code ' + t.id"></dd></dl>
+                }
+              </div>
+            }
+            @if (o.status === 'payment' && o.payment; as p) {
+              <div class="email-preview"><h3>Überweisung.</h3>
+                <dl class="review-list"><dt>Empfänger</dt><dd>{{ p.recipient }}</dd><dt>IBAN</dt><dd>{{ p.iban }}</dd><dt>BIC</dt><dd>{{ p.bic }}</dd><dt>Betrag</dt><dd>{{ money(p.amount) }}</dd><dt>Verwendungszweck</dt><dd><strong>{{ p.purpose }}</strong></dd><dt>GiroCode</dt><dd><img [src]="api.paymentQrUrl(o.id)" width="180" height="180" alt="GiroCode (Zahlungs-QR-Code) für diese Überweisung" style="display:block;background:#fff"><small>Alle Überweisungsdaten sind schon ausgefüllt.</small><p style="margin:8px 0 0;font-weight:bold;color:var(--primary)">Hinweis: Bitte scanne diesen QR-Code direkt über den QR-Scanner in deiner Banking-App (z.&nbsp;B. George, Mein ELBA, Bank Austria) – nicht mit der normalen Handykamera.</p></dd></dl>
+                <div class="notice"><svg ballIcon="wallet"></svg> Den Gesamtbetrag von <strong>{{ money(o.amount) }}</strong>@if (o.printed) { (inkl. {{ money(o.printFee) }} für gedruckte Ballkarten)} kannst du per Überweisung/GiroCode oder bar bei unserem Ticketverkauf bezahlen. Bei Barzahlung bitte die Bestellnummer {{ o.id }} nennen.</div>
+                <div class="notice">Bitte gib im Verwendungszweck unbedingt deinen vollständigen Namen und deine Bestellnummer an: <strong>{{ p.purpose }}</strong>. Nur so können wir deine Zahlung zuordnen.</div>
+              </div>
             }
             <a class="button light" style="margin-top:22px" href="#account">Meine Tickets ansehen</a>
           </section>
           <aside class="summary">
             <span class="eyebrow">Deine Reservierung</span>
             <h2>{{ o.id }}</h2>
-            <div class="summary-row"><span>{{ o.qty }} × {{ typeLabel(o.type) }}</span><span>{{ money(o.amount) }}</span></div>
+            <div class="summary-row"><span>{{ o.qty }} × {{ typeLabel(o.type) }}</span><span>{{ money(o.amount - o.printFee) }}</span></div>
             @for (s of o.seats; track $index) {
               <div class="summary-row"><span>{{ inventory.seatLabel(s) }}</span></div>
             }
+            @if (o.printed) {
+              <div class="summary-row"><span>{{ o.qty }} × gedruckte Ballkarte</span><span>{{ money(o.printFee) }}</span></div>
+            }
+            <div class="summary-row"><span>Ticketausgabe</span><span>{{ o.printed ? 'Digital + gedruckt' : 'Nur digital' }}</span></div>
             <div class="summary-total"><span>Gesamt</span><strong>{{ money(o.amount) }}</strong></div>
-            <p>Demo-Buchung · Nur in diesem Browser gespeichert.</p>
+            <p>Bestellnummer {{ o.id }} · Bitte bei Fragen angeben.</p>
           </aside>
         </div>
       </main>
@@ -63,15 +81,13 @@ export interface OrderResult {
   `,
 })
 export class OrderPage {
-  private readonly api = inject(ApiService);
-  private readonly toast = inject(ToastService);
+  readonly api = inject(ApiService);
   readonly inventory = inject(InventoryStore);
 
   /** Route-resolved. */
   readonly result = input.required<OrderResult>();
-  readonly order = linkedSignal(() => this.result().order);
+  readonly order = computed(() => this.result().order);
   readonly ready = computed(() => this.inventory.data() !== null);
-  readonly busy = signal(false);
   readonly headline = computed(() => {
     const status = this.order()?.status;
     return status === 'email'
@@ -80,28 +96,8 @@ export class OrderPage {
         ? 'Dein Platz ist gesichert.'
         : status === 'cancelled'
           ? 'Reservierung storniert.'
-          : 'E-Mail bestätigt.';
+          : 'Reservierung bestätigt.';
   });
   readonly money = money;
   readonly typeLabel = typeLabel;
-
-  /** Simulates the confirmation link from the verification e-mail. */
-  async verify(id: string): Promise<void> {
-    if (this.busy()) return;
-    this.busy.set(true);
-    try {
-      this.order.set(await this.api.verifyOrder(id));
-      this.toast.show('E-Mail bestätigt. Die Zahlungsinformationen sind im Demo-Postfach.');
-    } catch (err) {
-      const e = ApiError.from(err);
-      if (e.status === 0) {
-        this.toast.show(NETWORK_ERROR_MESSAGE);
-      } else {
-        this.toast.show(e.code === 'RESERVATION_EXPIRED' ? e.message : 'Diese Reservierung wurde bereits bearbeitet.');
-        this.order.set(await this.api.order(id).catch(() => this.order()));
-      }
-    } finally {
-      this.busy.set(false);
-    }
-  }
 }

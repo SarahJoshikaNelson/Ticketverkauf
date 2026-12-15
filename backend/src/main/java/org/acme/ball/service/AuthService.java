@@ -8,16 +8,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.LoginRequest;
-import org.acme.ball.dto.MailDto;
 import org.acme.ball.dto.UserDto;
 import org.acme.ball.entity.AppUser;
-import org.acme.ball.entity.SimulatedMail;
+import org.acme.ball.entity.SentMail;
 import org.acme.ball.entity.UserRole;
 import org.acme.ball.repository.AppUserRepository;
 
 /**
- * Mocked school login: a login link is "mailed" to an address of the school domain, and confirming
- * it signs the user in. Not real authentication: anyone can confirm any link in the demo inbox.
+ * School login by e-mail link: a one-time link ({@code #login/<id>}) is mailed to an address of the
+ * school domain, and opening it signs the user in. Only whoever can read that mailbox gets the link.
  */
 @ApplicationScoped
 public class AuthService {
@@ -35,30 +34,34 @@ public class AuthService {
     }
 
     private final AppUserRepository users;
-    private final MailSimulationService mail;
+    private final MailService mail;
+    private final MailDeliveryService delivery;
     private final BallConfig config;
 
-    public AuthService(AppUserRepository users, MailSimulationService mail, BallConfig config) {
+    public AuthService(AppUserRepository users, MailService mail, MailDeliveryService delivery, BallConfig config) {
         this.users = users;
         this.mail = mail;
+        this.delivery = delivery;
         this.config = config;
     }
 
+    /** Mails a login link. A failed mail rolls back, so no unusable link is left behind. */
     @Transactional
-    public MailDto requestLogin(LoginRequest req) {
+    public void requestLogin(LoginRequest req) {
+        delivery.requireReady();
         String name = req == null || req.name() == null ? "" : req.name().trim();
         String email = req == null || req.email() == null ? "" : req.email().trim().toLowerCase(Locale.ROOT);
         if (name.isEmpty() || name.length() > 100 || email.length() > 180 || !SCHOOL_EMAIL.matcher(email).matches()) {
             throw ApiException.badRequest("INVALID_SCHOOL_EMAIL",
-                "Bitte gib deinen Namen und eine E-Mail der Demo-Schuldomain htl-leonding.ac.at an.");
+                "Bitte gib deinen Namen und deine Schul-E-Mail-Adresse (htl-leonding.ac.at) an.");
         }
-        return MailSimulationService.toDto(mail.sendLoginLink(name, email));
+        mail.sendLoginLink(name, email);
     }
 
     /** Consumes a login link and creates or updates the account. Each link works once. */
     @Transactional
     public UserDto confirmLogin(String mailId) {
-        SimulatedMail link = mail.findLoginMail(mailId)
+        SentMail link = mail.findLoginMail(mailId)
             .orElseThrow(() -> ApiException.notFound("Anmeldelink nicht gefunden."));
         if (link.used) {
             throw ApiException.conflict("LOGIN_USED", "Anmeldelink bereits verwendet.");

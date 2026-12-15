@@ -17,6 +17,7 @@ export class InventoryStore {
   readonly seatsPerHall = computed(() => this.inv().tablesPerHall * this.inv().seatsPerTable);
   readonly seatedCapacity = computed(() => this.halls().length * this.seatsPerHall());
   readonly maxPerOrder = computed(() => this.inv().maxPerOrder);
+  readonly printedTicketFee = computed(() => this.inv().printedTicketFee);
   private readonly occupied = computed(() => new Set(this.inv().occupiedSeats.map(seatKey)));
 
   /** Loads fresh inventory. Keeps the last good data and returns false if the server is unreachable. */

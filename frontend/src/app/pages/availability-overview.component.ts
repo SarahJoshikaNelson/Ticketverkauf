@@ -12,7 +12,7 @@ import { IconDirective } from '../layout/icon.directive';
       <div class="availability-overview-details">
         <span><b>{{ standing() }}</b> {{ standing() === 1 ? 'Standard-Ticket' : 'Standard-Tickets' }}</span>
         <span><b>{{ seated() }}</b> {{ seated() === 1 ? 'Sitzplatz-Ticket' : 'Sitzplatz-Tickets' }}</span>
-        <small>Demo-Bestand</small>
+        <small>Aktueller Bestand</small>
       </div>
     </div>
   `,

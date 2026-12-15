@@ -37,7 +37,7 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                       <button class="choice" [class.selected]="d().type === type" (click)="booking.setType(type)" [attr.aria-pressed]="d().type === type" [disabled]="a.remaining(type) === 0"><svg [ballIcon]="type === 'seated' ? 'seat' : 'ticket'"></svg><h3>{{ typeLabel(type) }}</h3><p>{{ type === 'seated' ? 'Mit eigenem Platz im Saal deiner Wahl.' : 'Freier Zugang zum Ball und zur Tanzfläche.' }}</p><strong>{{ money(inventory.prices()[type]) }}</strong><span class="ticket-availability" [class.sold-out]="a.remaining(type) === 0">@if (a.remaining(type) === 0) {Ausverkauft} @else {Noch <b>{{ a.remaining(type) }}</b> {{ a.unitLabel(type, a.remaining(type)) }} verfügbar}</span></button>
                     }
                   </div>
-                  <p class="availability-note">Verfügbarkeit laut Demo-Bestand. Offene Reservierungen sind bereits abgezogen; deine aktuelle Auswahl wird erst beim Anfragen reserviert.</p>
+                  <p class="availability-note">Aktuelle Verfügbarkeit. Offene Reservierungen sind bereits abgezogen; deine Auswahl wird erst beim Absenden reserviert.</p>
                   @if (d().type === 'standing') {
                     <div class="quantity-row"><span>Wie viele Tickets brauchst du?</span><div class="quantity"><button (click)="booking.changeQty(-1)" aria-label="Ein Ticket weniger" [disabled]="d().qty === 1">−</button><span aria-live="polite">{{ d().qty }}</span><button (click)="booking.changeQty(1)" aria-label="Ein Ticket mehr" [disabled]="d().qty >= maxStanding()">+</button></div></div>
                     @if (d().qty > a.remaining('standing')) {
@@ -59,7 +59,7 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                       </div>
                       <div class="seat-legend"><span><i></i>Frei</span><span><i class="selected"></i>Deine Auswahl</span><span><i class="occupied"></i>Belegt</span></div>
                     </div>
-                    <p class="note-line"><svg ballIcon="info"></svg> Beispielplan, kein offizieller Palais-Grundriss. Bis zu 6 Plätze, auch in verschiedenen Sälen.</p>
+                    <p class="note-line"><svg ballIcon="info"></svg> Bis zu 6 Plätze, auch in verschiedenen Sälen.</p>
                   }
                 </section>
               }
@@ -71,15 +71,15 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                     <button class="choice" [class.selected]="d().mode === 'student'" (click)="chooseStudent()" [attr.aria-pressed]="d().mode === 'student'"><svg ballIcon="shield"></svg><h3>Als Schüler:in</h3><p>Mit deiner Schul-E-Mail.</p></button>
                   </div>
                   @if (d().mode === 'student' && !user()) {
-                    <div class="notice">Bitte öffne die Schüleranmeldung und bestätige den Demo-Anmeldelink.</div>
+                    <div class="notice">Bitte melde dich mit deiner Schul-E-Mail an. Wir schicken dir dafür einen Anmeldelink.</div>
                   } @else {
                     <form id="contact-form" (submit)="submitContact($event)">
                       <div class="form-grid">
                         <label class="field"><span>Vor- und Nachname</span><input name="name" autocomplete="name" [value]="d().name" (input)="booking.updateField('name', value($event))" placeholder="Dein vollständiger Name" required maxlength="100"></label>
-                        <label class="field"><span>{{ student() ? 'Schul-E-Mail' : 'E-Mail-Adresse' }}</span><input name="email" type="email" autocomplete="email" [value]="d().email" (input)="booking.updateField('email', value($event))" placeholder="du@beispiel.at" required maxlength="180" [attr.readonly]="student() ? '' : null"></label>
+                        <label class="field"><span>{{ student() ? 'Schul-E-Mail' : 'E-Mail-Adresse' }}</span><input name="email" type="email" autocomplete="email" [value]="d().email" (input)="booking.updateField('email', value($event))" placeholder="du@example.at" required maxlength="180" [attr.readonly]="student() ? '' : null"></label>
                       </div>
-                      <label class="check-field"><input name="consent" type="checkbox" required [checked]="d().consent" (change)="booking.updateField('consent', checked($event))"><span>Ich habe die <button type="button" (click)="modal.open({ kind: 'legal', tab: 'privacy' })">Datenschutzhinweise</button> gelesen. Meine Angaben werden in diesem Prototyp lokal im Browser gespeichert.</span></label>
-                      <div class="notice"><svg ballIcon="mail"></svg> Du bestätigst zuerst deine E-Mail-Adresse. Erst danach bekommst du die Zahlungsinformationen. In der Demo findest du beide Nachrichten im Demo-Postfach.</div>
+                      <label class="check-field"><input name="consent" type="checkbox" required [checked]="d().consent" (change)="booking.updateField('consent', checked($event))"><span>Ich habe die <button type="button" (click)="modal.open({ kind: 'legal', tab: 'privacy' })">Datenschutzhinweise</button> gelesen und bin mit der Verarbeitung meiner Angaben für den Ticketkauf einverstanden.</span></label>
+                      <div class="notice"><svg ballIcon="mail"></svg> Du bekommst gleich eine E-Mail mit einem Bestätigungslink. Erst nach deiner Bestätigung ist die Reservierung verbindlich und du erhältst die Rechnung.</div>
                     </form>
                   }
                 </section>
@@ -88,7 +88,7 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
               @default {
                 <section class="panel">
                   <h2>Alles auf Start?</h2>
-                  <p class="small muted">Bitte überprüfe deine Angaben vor der Demo-Reservierung.</p>
+                  <p class="small muted">Bitte überprüfe deine Angaben, bevor du verbindlich reservierst.</p>
                   <dl class="review-list">
                     <dt>Name</dt><dd>{{ d().name }}</dd>
                     <dt>{{ student() ? 'Schul-E-Mail' : 'E-Mail-Adresse' }}</dt><dd>{{ d().email }}</dd>
@@ -98,7 +98,14 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                       <dt>Deine Plätze</dt><dd>@for (s of d().seats; track $index) {@if (!$first) {<br>}{{ inventory.seatLabel(s) }}}</dd>
                     }
                   </dl>
-                  <div class="notice">Beispielpreise und Beispiel-Saalplan. Mit „Reservierung anfragen“ wird nur eine lokale Demo-Buchung angelegt. Bitte keine echten Zahlungen vornehmen.</div>
+                  <h3 style="margin:28px 0 6px">Möchtest du zusätzlich gedruckte Ballkarten zum Abholen?</h3>
+                  <p class="small muted">Deine digitalen Tickets mit QR-Code bekommst du in jedem Fall per E-Mail.</p>
+                  <div class="choice-grid" role="radiogroup" aria-label="Gedruckte Ballkarten">
+                    <button class="choice" role="radio" [class.selected]="d().printed === false" [attr.aria-checked]="d().printed === false" (click)="booking.setPrinted(false)"><svg ballIcon="mail"></svg><h3>Nur digital</h3><p>Tickets mit QR-Code per E-Mail.</p><strong>+ {{ money(0) }}</strong></button>
+                    <button class="choice" role="radio" [class.selected]="d().printed === true" [attr.aria-checked]="d().printed === true" (click)="booking.setPrinted(true)"><svg ballIcon="ticket"></svg><h3>Digital + gedruckt</h3><p>Zusätzlich gedruckte Ballkarten zum Abholen bei unserem Ticketverkauf.</p><strong>+ {{ money(inventory.printedTicketFee()) }} pro Ticket</strong></button>
+                  </div>
+                  <div class="notice"><svg ballIcon="wallet"></svg> Bezahlen kannst du nach der Bestätigung per Überweisung (IBAN oder GiroCode) oder bar bei unserem Ticketverkauf.</div>
+                  <div class="notice"><svg ballIcon="mail"></svg> Nach dem Absenden bekommst du eine E-Mail an <strong>{{ d().email }}</strong>. Bitte bestätige darin deine Reservierung.</div>
                 </section>
                 <button class="back-link" (click)="booking.back()">Angaben bearbeiten</button>
               }
@@ -113,7 +120,10 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                 <div class="summary-row"><span>{{ inventory.seatLabel(s) }}</span></div>
               }
             }
-            <div class="summary-row"><span>Zusatzgebühren</span><span>{{ money(0) }}</span></div>
+            @if (d().printed) {
+              <div class="summary-row"><span>{{ booking.quantity() }} × gedruckte Ballkarte</span><span>{{ money(booking.printFee()) }}</span></div>
+            }
+            <div class="summary-row"><span>Ticketausgabe</span><span>{{ d().printed === null ? 'Noch offen' : d().printed ? 'Digital + gedruckt' : 'Nur digital' }}</span></div>
             <div class="summary-total"><span>Gesamt</span><strong>{{ money(booking.total()) }}</strong></div>
             @switch (step()) {
               @case (1) {
@@ -123,11 +133,11 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                 <button class="button yellow full" type="submit" form="contact-form">Buchung überprüfen</button>
               }
               @default {
-                <button class="button yellow full" (click)="booking.placeOrder()" [disabled]="booking.busy()">Reservierung anfragen</button>
+                <button class="button yellow full" (click)="booking.placeOrder()" [disabled]="booking.busy() || d().printed === null">Verbindlich reservieren</button>
               }
             }
-            <p><svg ballIcon="shield"></svg> Demo: keine echte Bestellung oder Abbuchung.</p>
-            <p>E-Mail bestätigen. Danach erhältst du die Zahlungsinformationen.</p>
+            <p><svg ballIcon="shield"></svg> Bezahlung per Überweisung, keine Kartendaten nötig.</p>
+            <p>Reservierung per E-Mail bestätigen. Danach erhältst du die Rechnung.</p>
           </aside>
         </div>
       </main>

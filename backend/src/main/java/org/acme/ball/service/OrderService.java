@@ -1,5 +1,7 @@
 package org.acme.ball.service;
 
+import io.quarkus.logging.Log;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
@@ -12,10 +14,12 @@ import java.util.regex.Pattern;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.CreateOrderRequest;
 import org.acme.ball.dto.OrderDto;
+import org.acme.ball.dto.PaymentDto;
 import org.acme.ball.dto.SeatDto;
 import org.acme.ball.entity.AppUser;
 import org.acme.ball.entity.BookingMode;
 import org.acme.ball.entity.OrderStatus;
+import org.acme.ball.entity.PaymentMethod;
 import org.acme.ball.entity.Seat;
 import org.acme.ball.entity.TicketCategory;
 import org.acme.ball.entity.TicketOrder;
@@ -37,30 +41,70 @@ public class OrderService {
     private final TicketCategoryRepository categories;
     private final SeatService seats;
     private final AuthService auth;
-    private final MailSimulationService mail;
+    private final MailService mail;
+    private final MailDeliveryService delivery;
     private final PaymentService payment;
+    private final TicketService tickets;
+    private final QrCodeService qr;
     private final BallConfig config;
 
     public OrderService(TicketOrderRepository orders, TicketCategoryRepository categories, SeatService seats,
-                        AuthService auth, MailSimulationService mail, PaymentService payment, BallConfig config) {
+                        AuthService auth, MailService mail, MailDeliveryService delivery, PaymentService payment, TicketService tickets,
+                        QrCodeService qr, BallConfig config) {
         this.orders = orders;
         this.categories = categories;
         this.seats = seats;
         this.auth = auth;
         this.mail = mail;
+        this.delivery = delivery;
         this.payment = payment;
+        this.tickets = tickets;
+        this.qr = qr;
         this.config = config;
     }
 
     // ---- public orders ------------------------------------------------------------------------
 
-    /** Retrying with the same idempotency key returns the original order instead of booking twice. */
-    @Transactional
+    private record Placed(OrderDto order, String email, MailTemplates.Content mail) {
+    }
+
+    /**
+     * Places an order and e-mails the confirmation link. The order is committed first (releasing the
+     * category lock before the slow SMTP call); if the mail then fails, the order is cancelled again,
+     * its tickets are released and the caller gets the mail error. Retrying with the same idempotency
+     * key returns the original order instead of booking twice.
+     */
     public OrderDto create(CreateOrderRequest req, String idempotencyKey) {
+        delivery.requireReady();
+        Placed placed = QuarkusTransaction.requiringNew().call(() -> place(req, idempotencyKey));
+        if (placed.mail() == null) {
+            return placed.order();
+        }
+        try {
+            delivery.send(placed.email(), placed.mail());
+        } catch (MailDeliveryException e) {
+            QuarkusTransaction.requiringNew().run(() -> discardUndelivered(placed.order().id()));
+            throw e;
+        }
+        return placed.order();
+    }
+
+    /** Cancels an order whose confirmation mail could not be sent; a retry may reuse its key. */
+    void discardUndelivered(String code) {
+        orders.findByCode(code).ifPresent(order -> {
+            order.status = OrderStatus.CANCELLED;
+            order.idempotencyKey = null;
+            seats.release(order);
+            Log.warnf("Bestellung %s storniert, weil die Bestätigungs-E-Mail nicht versendet werden konnte", code);
+        });
+    }
+
+    /** {@code mail} is {@code null} when an existing order was returned for a repeated idempotency key. */
+    private Placed place(CreateOrderRequest req, String idempotencyKey) {
         if (idempotencyKey != null) {
             var existing = orders.findByIdempotencyKey(idempotencyKey);
             if (existing.isPresent()) {
-                return toDto(existing.get());
+                return new Placed(toDto(existing.get()), null, null);
             }
         }
         if (req == null || req.mode() == null || req.type() == null) {
@@ -92,7 +136,7 @@ public class OrderService {
         if (idempotencyKey != null) {
             var existing = orders.findByIdempotencyKey(idempotencyKey);
             if (existing.isPresent()) {
-                return toDto(existing.get());
+                return new Placed(toDto(existing.get()), null, null);
             }
         }
 
@@ -120,7 +164,10 @@ public class OrderService {
         order.mode = req.mode();
         order.category = category;
         order.qty = qty;
-        order.amount = category.price.multiply(BigDecimal.valueOf(qty));
+        order.printed = req.printed();
+        order.printFee = req.printed()
+            ? config.printedTicketFee().multiply(BigDecimal.valueOf(qty)) : BigDecimal.ZERO;
+        order.amount = category.price.multiply(BigDecimal.valueOf(qty)).add(order.printFee);
         order.status = OrderStatus.EMAIL;
         order.createdAt = now;
         order.idempotencyKey = idempotencyKey;
@@ -129,11 +176,10 @@ public class OrderService {
         if (!locked.isEmpty()) {
             seats.reserve(locked, order, now.plus(Duration.ofMinutes(config.reservation().timeoutMinutes())));
         }
-        mail.sendVerification(order);
-        return toDto(order);
+        return new Placed(toDto(order), order.email, mail.prepareVerification(order));
     }
 
-    /** Public lookup. Sample bookings are only visible in the admin area. */
+    /** Public lookup by booking number. */
     @Transactional
     public OrderDto publicOrder(String code) {
         return toDto(findPublic(code));
@@ -145,13 +191,15 @@ public class OrderService {
     }
 
     /**
-     * Simulates the personal confirmation link from the verification e-mail: books the reserved
-     * seats, generates the payment reference and sends the payment details. Every
-     * {@link ApiException} here is thrown before the order is modified, so none needs a rollback.
+     * The personal confirmation link from the first e-mail: books the reserved seats, generates the
+     * payment reference and e-mails the invoice. Every {@link ApiException} here is thrown before the
+     * order is modified, so none needs a rollback; a failed invoice mail
+     * ({@link MailDeliveryException}) rolls everything back, so the link can simply be opened again.
      */
     @Transactional(dontRollbackOn = ApiException.class)
     public OrderDto verify(String code) {
-        TicketOrder order = findPublic(code);
+        delivery.requireReady();
+        TicketOrder order = lock(code);
         // Expire overdue holds now rather than on the next scheduler run; this change is kept (and
         // committed) even though the request then fails with RESERVATION_EXPIRED.
         seats.releaseExpired(Instant.now());
@@ -180,10 +228,14 @@ public class OrderService {
         return orders.findAllWithSeats().stream().map(this::toDto).toList();
     }
 
-    /** Records a bank transfer. Idempotent: marking an already paid order again changes nothing. */
+    /**
+     * Records a bank transfer and e-mails the tickets. If the ticket mail fails, the order stays
+     * unpaid (rollback) and the admin can try again. Idempotent: marking an already paid order again
+     * changes nothing and sends no second ticket mail.
+     */
     @Transactional
-    public OrderDto markPaid(String code) {
-        TicketOrder order = find(code);
+    public OrderDto markPaid(String code, PaymentMethod method) {
+        TicketOrder order = lock(code);
         if (order.status == OrderStatus.PAID) {
             return toDto(order);
         }
@@ -192,13 +244,16 @@ public class OrderService {
                 "Eine unbestätigte oder stornierte Reservierung kann nicht als bezahlt markiert werden.");
         }
         order.status = OrderStatus.PAID;
+        order.paidAt = Instant.now();
+        order.paymentMethod = method == null ? PaymentMethod.TRANSFER : method;
+        mail.sendTickets(order);
         return toDto(order);
     }
 
     /** Cancels an order and releases its seats/tickets. Idempotent. */
     @Transactional
     public OrderDto cancel(String code) {
-        TicketOrder order = find(code);
+        TicketOrder order = lock(code);
         if (order.status != OrderStatus.CANCELLED) {
             order.status = OrderStatus.CANCELLED;
             seats.release(order);
@@ -206,20 +261,45 @@ public class OrderService {
         return toDto(order);
     }
 
+    /** QR code PNG of one ticket of a paid order. */
+    @Transactional
+    public byte[] ticketQr(String code, String ticketId) {
+        TicketOrder order = findPublic(code);
+        return tickets.find(order, ticketId)
+            .map(t -> qr.png(TicketService.qrPayload(t.id())))
+            .orElseThrow(() -> ApiException.notFound("Ticket nicht gefunden."));
+    }
+
+    /** GiroCode (EPC QR code) PNG of a confirmed, not yet cancelled order. */
+    @Transactional
+    public byte[] paymentQr(String code) {
+        PaymentDto details = payment.details(findPublic(code));
+        if (details == null) {
+            throw ApiException.notFound("Für diese Reservierung gibt es noch keine Zahlungsdaten.");
+        }
+        return qr.png(details.epcQrPayload());
+    }
+
     // ---- helpers -------------------------------------------------------------------------------
 
     public OrderDto toDto(TicketOrder o) {
         return new OrderDto(o.code, o.name, o.email, o.mode, o.type(), o.qty,
-            o.seats.stream().map(SeatService::toDto).toList(), o.amount, o.status,
-            Timestamps.format(o.createdAt), o.seed, payment.details(o));
+            o.seats.stream().map(SeatService::toDto).toList(), o.printed, o.printFee, o.amount, o.status,
+            Timestamps.format(o.createdAt), o.paidAt == null ? null : Timestamps.format(o.paidAt), o.paymentMethod,
+            payment.details(o), tickets.tickets(o));
     }
 
     private TicketOrder find(String code) {
         return orders.findByCode(code).orElseThrow(() -> ApiException.notFound("Buchung nicht gefunden."));
     }
 
+    private TicketOrder lock(String code) {
+        return orders.findByCodeForUpdate(code)
+            .orElseThrow(() -> ApiException.notFound("Diese Reservierung wurde nicht gefunden."));
+    }
+
     private TicketOrder findPublic(String code) {
-        return orders.findByCode(code).filter(o -> !o.seed)
+        return orders.findByCode(code)
             .orElseThrow(() -> ApiException.notFound("Diese Reservierung wurde nicht gefunden."));
     }
 

@@ -2,10 +2,12 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from './api.service';
 import { adminStats, filterOrders, ordersCsv } from './format';
 import { InventoryStore } from './inventory.store';
-import { Order, OrderStatus } from './models';
+import { Order, PaymentMethod } from './models';
 import { ToastService } from './toast.service';
 
-export type AdminTab = 'overview' | 'orders' | 'finance';
+export type AdminTab = 'overview' | 'orders';
+/** Order list views: all, paid, payment outstanding, e-mail unconfirmed. */
+export type AdminView = 'all' | 'paid' | 'payment' | 'email';
 
 @Injectable({ providedIn: 'root' })
 export class AdminStore {
@@ -15,7 +17,7 @@ export class AdminStore {
 
   readonly tab = signal<AdminTab>('overview');
   readonly search = signal('');
-  readonly filter = signal<OrderStatus | 'all'>('all');
+  readonly filter = signal<AdminView>('all');
   readonly orders = signal<Order[]>([]);
   readonly busy = signal(false);
 
@@ -35,12 +37,15 @@ export class AdminStore {
     return this.orders().find((o) => o.id === id);
   }
 
-  markPaid(id: string): Promise<boolean> {
-    return this.mutate(() => this.api.markPaid(id), 'Demo-Zahlung erfasst. Die Kennzahlen sind aktualisiert.');
+  markPaid(id: string, method: PaymentMethod): Promise<boolean> {
+    return this.mutate(
+      () => this.api.markPaid(id, method),
+      'Zahlung bestätigt. Die Eintrittskarten wurden per E-Mail verschickt.',
+    );
   }
 
   cancel(id: string): Promise<boolean> {
-    return this.mutate(() => this.api.cancelOrder(id), 'Demo-Buchung storniert und Plätze freigegeben.');
+    return this.mutate(() => this.api.cancelOrder(id), 'Buchung storniert und Plätze freigegeben.');
   }
 
   resetFilters(): void {
@@ -55,7 +60,7 @@ export class AdminStore {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `maturaball-demo-buchungen-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `maturaball-buchungen-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.append(a);
     a.click();
     a.remove();

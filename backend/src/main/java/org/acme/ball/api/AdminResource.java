@@ -4,8 +4,10 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
 import java.util.List;
 import org.acme.ball.dto.OrderDto;
+import org.acme.ball.entity.PaymentMethod;
 import org.acme.ball.service.OrderService;
 
 /** Finance team endpoints. Unprotected, like the prototype's open admin demo. Add auth before go-live. */
@@ -23,10 +25,11 @@ public class AdminResource {
         return orders.allOrders();
     }
 
+    /** Records the payment ({@code ?method=transfer|cash}, default transfer) and e-mails the tickets. */
     @POST
     @Path("/{id}/payment")
-    public OrderDto markPaid(@PathParam("id") String id) {
-        return orders.markPaid(id);
+    public OrderDto markPaid(@PathParam("id") String id, @QueryParam("method") String method) {
+        return orders.markPaid(id, PaymentMethod.parse(method));
     }
 
     @POST

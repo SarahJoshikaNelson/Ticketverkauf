@@ -5,6 +5,7 @@ import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import java.util.List;
 import org.acme.ball.dto.CreateOrderRequest;
@@ -44,5 +45,21 @@ public class OrderResource {
     @Path("/{id}/verify")
     public OrderDto verify(@PathParam("id") String id) {
         return orders.verify(id);
+    }
+
+    /** GiroCode (EPC QR code) for the bank transfer, once the reservation is confirmed. */
+    @GET
+    @Path("/{id}/payment-qr")
+    @Produces("image/png")
+    public byte[] paymentQr(@PathParam("id") String id) {
+        return orders.paymentQr(id);
+    }
+
+    /** QR code of one ticket (only for paid orders), e.g. for showing the tickets on the order page. */
+    @GET
+    @Path("/{id}/tickets/{ticketId}/qr")
+    @Produces("image/png")
+    public byte[] ticketQr(@PathParam("id") String id, @PathParam("ticketId") String ticketId) {
+        return orders.ticketQr(id, ticketId);
     }
 }

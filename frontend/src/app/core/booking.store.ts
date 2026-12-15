@@ -17,6 +17,7 @@ function freshDraft(user: User | null): Draft {
     name: user?.name ?? '',
     email: user?.email ?? '',
     consent: false,
+    printed: null,
   };
 }
 
@@ -39,7 +40,9 @@ export class BookingStore {
     const d = this.draft();
     return d.type === 'seated' ? d.seats.length : d.qty;
   });
-  readonly total = computed(() => this.inventory.prices()[this.draft().type] * this.quantity());
+  readonly ticketTotal = computed(() => this.inventory.prices()[this.draft().type] * this.quantity());
+  readonly printFee = computed(() => (this.draft().printed ? this.inventory.printedTicketFee() * this.quantity() : 0));
+  readonly total = computed(() => this.ticketTotal() + this.printFee());
   readonly selectionAvailable = computed(() => {
     const d = this.draft();
     return (
@@ -128,6 +131,10 @@ export class BookingStore {
   }
 
   /** "Als Gast Tickets buchen" from the login dialog: switch mode only, keep entered data. */
+  setPrinted(printed: boolean): void {
+    this.patch({ printed });
+  }
+
   setGuestMode(): void {
     this.patch({ mode: 'guest' });
   }
@@ -149,6 +156,10 @@ export class BookingStore {
   async placeOrder(): Promise<void> {
     const d = this.draft();
     if (this.step() !== 3 || this.busy() || !d.consent || !d.name || !d.email || this.quantity() < 1) return;
+    if (d.printed === null) {
+      this.toast.show('Bitte wähle, ob du zusätzlich gedruckte Ballkarten möchtest.');
+      return;
+    }
     const user = this.session.user();
     if (d.mode === 'student' && (!user || user.email !== d.email)) {
       this.step.set(2);
@@ -172,6 +183,7 @@ export class BookingStore {
           qty: this.quantity(),
           seats: d.type === 'seated' ? d.seats : [],
           consent: d.consent,
+          printed: d.printed,
         },
         (this.idempotencyKey ??= crypto.randomUUID()),
       );

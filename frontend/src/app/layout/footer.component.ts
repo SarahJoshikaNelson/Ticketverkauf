@@ -13,15 +13,13 @@ import { BrandComponent } from './brand.component';
           <a ballBrand></a>
           <div class="footer-links">
             <a href="https://www.htl-leonding.at/" target="_blank" rel="noopener noreferrer">Schulhomepage</a>
-            <button (click)="modal.openInbox()">Demo-Postfach</button>
-            <a href="#admin">Admin-Demo</a>
             <button (click)="modal.open({ kind: 'legal', tab: 'privacy' })">Datenschutz</button>
             <button (click)="modal.open({ kind: 'legal', tab: 'imprint' })">Impressum &amp; Bildrechte</button>
           </div>
         </div>
         <div class="footer-bottom">
           <span>Mit Vorfreude gestaltet. Für die Zielgerade unseres Jahrgangs.</span>
-          <span>© {{ year }} · HTL Leonding Maturaball · Design-Prototyp</span>
+          <span>© {{ year }} · HTL Leonding Maturaball · <a href="#admin" style="color:inherit;opacity:.6">Admin-Bereich</a></span>
         </div>
       </div>
     </footer>

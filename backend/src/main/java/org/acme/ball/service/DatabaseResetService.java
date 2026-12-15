@@ -3,13 +3,13 @@ package org.acme.ball.service;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.hibernate.SessionFactory;
 
-/** Restores the seed data for the shared demo (and for tests). */
+/** Resets the database to {@code import.sql}. Only used by tests (see {@code TestResetResource}). */
 @ApplicationScoped
-public class DemoDataService {
+public class DatabaseResetService {
 
     private final SessionFactory sessionFactory;
 
-    public DemoDataService(SessionFactory sessionFactory) {
+    public DatabaseResetService(SessionFactory sessionFactory) {
         this.sessionFactory = sessionFactory;
     }
 
