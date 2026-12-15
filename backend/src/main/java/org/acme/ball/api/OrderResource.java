@@ -55,11 +55,11 @@ public class OrderResource {
         return orders.paymentQr(id);
     }
 
-    /** QR code of one ticket (only for paid orders), e.g. for showing the tickets on the order page. */
+    /** QR code of one ticket by its number (only for paid orders), e.g. for the order page. */
     @GET
-    @Path("/{id}/tickets/{ticketId}/qr")
+    @Path("/{id}/tickets/{ticketNumber}/qr")
     @Produces("image/png")
-    public byte[] ticketQr(@PathParam("id") String id, @PathParam("ticketId") String ticketId) {
-        return orders.ticketQr(id, ticketId);
+    public byte[] ticketQr(@PathParam("id") String id, @PathParam("ticketNumber") String ticketNumber) {
+        return orders.ticketQr(id, ticketNumber);
     }
 }

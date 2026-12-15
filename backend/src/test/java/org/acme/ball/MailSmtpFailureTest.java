@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
 
 import io.quarkus.test.junit.QuarkusTest;
+import io.restassured.RestAssured;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
 import io.restassured.http.ContentType;
@@ -28,7 +29,9 @@ class MailSmtpFailureTest {
 
     @BeforeEach
     void reset() {
+        RestAssured.requestSpecification = null;
         given().post("/api/test/reset").then().statusCode(204);
+        AdminAuth.authenticate();
     }
 
     @Test

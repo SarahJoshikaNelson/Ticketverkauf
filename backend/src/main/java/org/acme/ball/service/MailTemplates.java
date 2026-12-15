@@ -14,15 +14,16 @@ import java.util.List;
 import java.util.Locale;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.PaymentDto;
-import org.acme.ball.dto.TicketDto;
 import org.acme.ball.entity.Seat;
+import org.acme.ball.entity.Ticket;
 import org.acme.ball.entity.TicketOrder;
 import org.acme.ball.entity.TicketType;
 
 /**
- * The e-mails as compact HTML (inline styles, one 560px column that shrinks on phones) plus a
- * plain-text alternative. QR codes are inline attachments referenced via {@code cid:}, because
- * Gmail and most other clients block {@code data:} images.
+ * The e-mails as table-based HTML (inline styles; light canvas with white 16px-radius cards, 560px
+ * wide, stacking on phones; Gmail, Apple Mail and Outlook) plus a formatted plain-text
+ * alternative. QR codes are inline attachments referenced via {@code cid:}, because Gmail and
+ * most other clients block {@code data:} images.
  */
 @ApplicationScoped
 public class MailTemplates {
@@ -30,13 +31,37 @@ public class MailTemplates {
     public static final String VERIFY_SUBJECT = "Bitte bestätige deine Ticket-Reservierung – Maturaball HTL Leonding";
     public static final String PAYMENT_SUBJECT = "Rechnung & Zahlungsdaten – Maturaball HTL Leonding";
     public static final String TICKETS_SUBJECT = "Deine Eintrittskarten – Maturaball HTL Leonding";
-    /** Shown directly below every GiroCode (mail and order page). */
-    public static final String GIROCODE_HINT = "Hinweis: Bitte scanne diesen QR-Code direkt über den QR-Scanner in "
-        + "deiner Banking-App (z. B. George, Mein ELBA, Bank Austria) – nicht mit der normalen Handykamera.";
+    /** Shown directly below every GiroCode. */
+    public static final String GIROCODE_HINT = "In der Banking-App scannen (nicht Handykamera)";
+    public static final String GIROCODE_APPS = "z. B. George, Mein ELBA, Bank Austria";
     public static final String LOGIN_SUBJECT = "Dein Anmeldelink – Maturaball HTL Leonding";
 
-    private static final String RED = "#6b0f1a";
-    private static final String GOLD = "#f5d76e";
+    /** Ball evening facts for the ticket mail. Date and admission are not fixed yet. */
+    static final String EVENT_DATE = "Termin folgt";
+    static final String EVENT_LOCATION = "Palais Kaufmännischer Verein Linz";
+    static final String EVENT_ADMISSION = "Wird bekanntgegeben";
+
+    // Visual system: light canvas, white cards, one restrained burgundy accent.
+    private static final String CANVAS = "#F8F8FA";
+    private static final String LINE = "#EAEAEF";
+    private static final String SURFACE = "#F6F6F9";
+    private static final String INK = "#111111";
+    private static final String BODY = "#3C3C43";
+    private static final String MUTED = "#6E6E73";
+    private static final String CHIP = "#F0F0F4";
+    private static final String RED = "#6B1420";
+    private static final String RED_TINT = "#FDF2F4";
+    private static final String RED_LINE = "#F3D6DC";
+    private static final String FONT =
+        "-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+    private static final String NUM = "font-variant-numeric:tabular-nums;";
+    private static final String TABLE =
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"";
+    private static final String AUTO_TABLE =
+        "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"";
+    /** Plain-text line width for right-aligned amounts. */
+    private static final int TEXT_WIDTH = 56;
+
     private static final ZoneId VIENNA = ZoneId.of("Europe/Vienna");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(VIENNA);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(VIENNA);
@@ -60,214 +85,480 @@ public class MailTemplates {
         this.qr = qr;
     }
 
-    // ---- Mail 1: confirm the reservation ----------------------------------------------------------
+    // ---- Mail 1: confirm the e-mail address / reservation ------------------------------------------
 
     public Content verification(TicketOrder order) {
         String link = link("order/" + enc(order.code) + "?confirm=1");
-        String hold = holdNotice(order);
-        String html = p("Hallo " + esc(order.name) + ",")
-            + p("danke für deine Reservierung! Bitte bestätige sie mit einem Klick – erst dann ist sie "
-                + "verbindlich und du bekommst deine Rechnung.")
-            + summary(order)
-            + (hold == null ? "" : note(esc(hold)))
-            + button(link, "Ja, Reservierung verbindlich bestätigen")
-            + fine("Du hast nichts reserviert? Dann ignoriere diese E-Mail einfach.");
-        String text = "Hallo " + order.name + ",\n\nbitte bestätige deine Reservierung " + order.code + ":\n"
-            + summaryText(order) + (hold == null ? "" : "\n" + hold + "\n")
-            + "\nJa, Reservierung verbindlich bestätigen:\n" + link + "\n";
-        return new Content(VERIFY_SUBJECT, layout("Reservierung bestätigen", html), text, List.of());
+        String cta = "E-Mail-Adresse bestätigen & Tickets reservieren";
+        String deadline = confirmDeadline(order);
+        String hint = deadline != null ? deadline
+            : "Erst nach deiner Bestätigung ist die Reservierung verbindlich.";
+
+        String html = card(badge()
+            + h1("Fast geschafft, " + esc(order.name) + ".")
+            + p("Bestätige kurz deine E-Mail-Adresse – dann ist deine Reservierung verbindlich und wir "
+                + "schicken dir die Zahlungsinformationen.")
+            + button(link, cta)
+            + muted(esc(hint), "0 0 6px")
+            + muted("Button funktioniert nicht? <a href=\"" + esc(link) + "\" style=\"color:" + MUTED
+                + ";word-break:break-all\">" + esc(link) + "</a>", "0")
+            + label("Deine Reservierung · " + esc(order.code))
+            + positions(order)
+            + surface(deadlineHtml(order), "20px 0 0")
+            + muted("Landet unsere Post im Spam-Ordner, markiere sie bitte als „Kein Spam“ – dann kommen Rechnung "
+                + "und Tickets sicher an. Du hast nichts reserviert? Dann ignoriere diese E-Mail einfach.",
+                "28px 0 0"));
+
+        String text = "Fast geschafft, " + order.name + ".\n\n"
+            + "Bestätige kurz deine E-Mail-Adresse – dann ist deine Reservierung verbindlich und wir\n"
+            + "schicken dir die Zahlungsinformationen.\n\n"
+            + cta + ":\n" + link + "\n\n"
+            + hint + "\n\n"
+            + section("Deine Reservierung (" + order.code + ")")
+            + summaryText(order)
+            + "\n" + deadlineText(order) + "\n"
+            + "\nDu hast nichts reserviert? Dann ignoriere diese E-Mail einfach.\n"
+            + textFooter();
+        return new Content(VERIFY_SUBJECT,
+            layout("E-Mail-Adresse bestätigen",
+                "Ein Klick – dann ist deine Reservierung " + order.code + " verbindlich.", List.of(html)),
+            text, List.of());
     }
 
-    // ---- Mail 2: invoice and bank transfer ----------------------------------------------------------
+    // ---- Mail 2: invoice and payment details ---------------------------------------------------------
 
     public Content paymentDetails(TicketOrder order) {
         PaymentDto pay = payment.details(order);
         String purpose = pay.purpose();
-        String html = p("Hallo " + esc(order.name) + ",")
-            + p("deine Reservierung ist jetzt verbindlich. Hier ist deine Rechnung – sobald deine "
-                + "Zahlung da ist, schicken wir dir deine digitalen Eintrittskarten per E-Mail.")
-            + rows(List.of(
-                row("Rechnungsnr.", esc(pay.reference())),
-                row("Bestellnummer", esc(order.code)),
-                row("Datum", DATE.format(Instant.now()))))
-            + summary(order)
-            + note("<b>So kannst du bezahlen:</b> Den Gesamtbetrag von <b>" + money(order.amount) + "</b>"
-                + (order.printed ? " (inkl. " + money(order.printFee) + " für gedruckte Ballkarten)" : "")
-                + " kannst du entweder <b>per Überweisung</b> (oder bequem per GiroCode) oder <b>bar bei unserem "
-                + "Ticketverkauf</b> bezahlen. Bei Barzahlung bitte die Bestellnummer " + esc(order.code) + " nennen.")
-            + h("Überweisung")
-            + rows(List.of(
-                row("Empfänger", esc(pay.recipient())),
-                row("IBAN", esc(iban(pay.iban()))),
-                row("BIC", esc(pay.bic())),
-                row("Betrag", "<b>" + money(pay.amount()) + "</b>"),
-                row("Verwendungszweck", "<b>" + esc(purpose) + "</b>")))
-            + note("<b>Wichtig:</b> Gib im Verwendungszweck deinen vollständigen Namen und deine "
-                + "Bestellnummer an: <b>" + esc(purpose) + "</b>. Nur so können wir deine Zahlung zuordnen.")
-            + h("GiroCode")
-            + "<img src=\"cid:epc@maturaball\" width=\"170\" height=\"170\" alt=\"GiroCode (Zahlungs-QR-Code)\" "
-            + "style=\"display:block;margin:0 0 8px\">"
-            + "<p style=\"margin:0 0 6px;font-size:13px;color:#555\">Alle Überweisungsdaten sind schon ausgefüllt.</p>"
-            + "<p style=\"margin:0;font-size:13px;font-weight:bold;color:" + RED + "\">" + esc(GIROCODE_HINT) + "</p>";
-        String text = "Hallo " + order.name + ",\n\nRechnung " + pay.reference() + " · Bestellung " + order.code
-            + "\n" + summaryText(order)
-            + "\nÜberweisung\nEmpfänger: " + pay.recipient() + "\nIBAN: " + iban(pay.iban()) + "\nBIC: " + pay.bic()
-            + "\nBetrag: " + money(pay.amount()) + "\nVerwendungszweck: " + purpose
-            + "\n\nWichtig: Gib im Verwendungszweck deinen vollständigen Namen und deine Bestellnummer an."
-            + "\n\nDu kannst den Gesamtbetrag" + (order.printed ? " (inkl. gedruckter Ballkarten)" : "")
-            + " per Überweisung/GiroCode oder bar bei unserem Ticketverkauf bezahlen.\n\n" + GIROCODE_HINT + "\n";
-        return new Content(PAYMENT_SUBJECT + " (" + order.code + ")", layout("Rechnung", html), text,
-            List.of(new InlineImage("zahlung.png", qr.png(pay.epcQrPayload()), "epc@maturaball")));
+        String total = money(pay.amount());
+        String date = DATE.format(Instant.now());
+
+        String html = card(badge()
+            + muted("Fälliger Betrag", "24px 0 2px")
+            + AUTO_TABLE + "><tr>"
+            + "<td valign=\"middle\" class=\"hero\" style=\"padding:0 14px 0 0;font:700 36px/1.15 " + FONT
+            + ";letter-spacing:-0.025em;color:" + INK + ";" + NUM + "white-space:nowrap\">" + total + "</td>"
+            + "<td valign=\"middle\">" + pill("Zahlung offen", "#FFF6E5", "#8A5300", "#F5DDAE") + "</td>"
+            + "</tr></table>"
+            + muted("Rechnung " + esc(pay.reference()) + " · Bestellung " + esc(order.code) + " · " + date,
+                "6px 0 24px")
+            + p("Hallo " + esc(order.name) + ", deine Reservierung ist jetzt verbindlich. Bitte überweise den "
+                + "Betrag bis <b style=\"color:" + INK + "\">" + DATE.format(payment.dueAt(order)) + "</b> – oder zahle bar "
+                + "bei unserem Ticketverkauf. "
+                + "Sobald die Zahlung da ist, bekommst du deine Tickets per E-Mail.")
+            + label("Positionen")
+            + positions(order)
+            + label("Überweisung")
+            + paymentCard(pay, purpose)
+            + surface(deadlineHtml(order), "16px 0 0")
+            + muted("Bei Barzahlung bitte die Bestellnummer <b style=\"color:"
+                + BODY + "\">" + esc(order.code) + "</b> nennen. Nur mit dem richtigen Verwendungszweck können wir "
+                + "deine Zahlung zuordnen.", "16px 0 0"));
+
+        String printedNote = order.printed ? " (inkl. " + money(order.printFee) + " für gedruckte Ballkarten)" : "";
+        String text = "Fälliger Betrag: " + total + " · Zahlung offen\n"
+            + "Rechnung " + pay.reference() + " · Bestellung " + order.code + " · " + date + "\n\n"
+            + "Hallo " + order.name + ", deine Reservierung ist jetzt verbindlich. Bitte überweise den Betrag\n"
+            + "bis " + DATE.format(payment.dueAt(order)) + " – oder zahle bar bei unserem Ticketverkauf.\n\n"
+            + deadlineText(order) + "\n\n"
+            + section("Positionen")
+            + summaryText(order)
+            + "\n" + section("Überweisung")
+            + kvText("Empfänger", pay.recipient())
+            + kvText("IBAN", iban(pay.iban()))
+            + kvText("BIC", pay.bic())
+            + kvText("Betrag", total + printedNote)
+            + kvText("Verwendungszweck", purpose)
+            + "\nBitte gib den Verwendungszweck genau so an – nur so können wir deine Zahlung zuordnen.\n"
+            + "Bei Barzahlung bitte die Bestellnummer " + order.code + " nennen.\n\n"
+            + "GiroCode: siehe HTML-Ansicht dieser E-Mail. " + GIROCODE_HINT + ", " + GIROCODE_APPS + ".\n"
+            + textFooter();
+        return new Content(PAYMENT_SUBJECT + " (" + order.code + ")",
+            layout("Rechnung & Zahlung",
+                total + " fällig · Bestellung " + order.code + " – alle Zahlungsdaten im Überblick.", List.of(html)),
+            text, List.of(new InlineImage("zahlung.png", qr.png(pay.epcQrPayload()), "epc@maturaball")));
     }
 
-    // ---- Mail 3: tickets --------------------------------------------------------------------------
+    // ---- Mail 3: payment confirmation and tickets ----------------------------------------------------
 
     public Content tickets(TicketOrder order) {
-        List<TicketDto> list = tickets.tickets(order);
+        List<Ticket> list = tickets.issued(order);
         List<InlineImage> images = new ArrayList<>();
-        StringBuilder html = new StringBuilder()
-            .append(p("Hallo " + esc(order.name) + ","))
-            .append(p("deine Zahlung ist eingegangen – danke! Zeig beim Einlass einfach den QR-Code vor "
-                + "(am Handy oder ausgedruckt). Jeder Code gilt für eine Person."));
-        StringBuilder text = new StringBuilder("Hallo " + order.name + ",\n\ndeine Zahlung ist eingegangen. "
-            + "Deine Eintrittskarten:\n");
-        for (int i = 0; i < list.size(); i++) {
-            TicketDto t = list.get(i);
-            String cid = "ticket" + (i + 1) + "@maturaball";
-            String where = t.seatLabel() == null ? "Ohne Sitzplatz" : t.seatLabel();
-            images.add(new InlineImage(t.id() + ".png", qr.png(TicketService.qrPayload(t.id())), cid));
-            html.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
-                + "style=\"border:1px solid " + GOLD + ";border-left:6px solid " + RED + ";border-radius:10px;margin:0 0 12px\">"
-                + "<tr><td style=\"padding:14px 16px\">"
-                + "<div style=\"font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:" + RED + "\">Ticket "
-                + (i + 1) + " / " + list.size() + "</div>"
-                + "<div style=\"font-size:17px;font-weight:bold;margin:4px 0\">" + esc(order.category.name) + "</div>"
-                + "<div style=\"font-size:13px;color:#555\">" + esc(where) + "<br>" + esc(order.name) + "</div>"
-                + "<div style=\"font:bold 14px monospace;margin-top:8px\">" + esc(t.id()) + "</div></td>"
-                + "<td width=\"120\" style=\"padding:10px\"><img src=\"cid:" + cid + "\" width=\"110\" height=\"110\" "
-                + "alt=\"QR-Code " + esc(t.id()) + "\" style=\"display:block\"></td></tr></table>");
-            text.append("\n").append(i + 1).append(". ").append(order.category.name).append(" · ").append(where)
-                .append(" · Ticket-ID ").append(t.id());
-        }
+        String category = order.category.name;
+        int n = list.size();
+
+        StringBuilder intro = new StringBuilder()
+            .append(badge())
+            .append(AUTO_TABLE).append(" style=\"margin:24px 0 0\"><tr><td>")
+            .append(pill("Bezahlt", "#ECF8EF", "#1E6B34", "#CDEBD5")).append("</td></tr></table>")
+            .append(h1("Du bist dabei, " + esc(order.name) + "."))
+            .append(p("Deine Zahlung über <b style=\"color:" + INK + ";" + NUM + "\">" + money(order.amount)
+                + "</b> ist eingegangen – danke! Hier " + (n == 1 ? "ist dein Ticket" : "sind deine " + n + " Tickets")
+                + ". Zeig beim Einlass einfach den QR-Code vor, am Handy oder ausgedruckt."))
+            .append(muted("Bestellung " + esc(order.code) + " · " + order.qty + " × " + esc(category), "0"));
         if (order.printed) {
-            html.append(note("<b>Gedruckte Ballkarten:</b> Du hast zusätzlich gedruckte Ballkarten bestellt. "
-                + "Du kannst sie bei unserem Ticketverkauf abholen – bitte nenne dort deine Bestellnummer <b>"
-                + esc(order.code) + "</b>. Die QR-Codes oben gelten auch ohne gedruckte Karte."));
-            text.append("\n\nGedruckte Ballkarten: Abholung bei unserem Ticketverkauf mit Bestellnummer ")
-                .append(order.code).append(".");
+            intro.append(surface("<b style=\"color:" + INK + "\">Gedruckte Ballkarten:</b> Du kannst sie bei "
+                + "unserem Ticketverkauf abholen – nenne dort deine Bestellnummer <b style=\"color:" + INK + "\">"
+                + esc(order.code) + "</b>. Die QR-Codes gelten auch ohne gedruckte Karte.", "20px 0 0"));
         }
-        html.append(fine("Bitte gib die QR-Codes nicht weiter – jeder kann beim Einlass nur einmal verwendet werden."));
-        text.append("\n\nDie QR-Codes findest du in der HTML-Ansicht dieser E-Mail.\n");
-        return new Content(TICKETS_SUBJECT, layout("Deine Eintrittskarten", html.toString()), text.toString(), images);
+
+        List<String> cards = new ArrayList<>();
+        cards.add(card(intro.toString()));
+
+        StringBuilder text = new StringBuilder("Du bist dabei, " + order.name + ".\n\n"
+            + "Deine Zahlung über " + money(order.amount) + " ist eingegangen – danke! Zeig beim Einlass\n"
+            + "einfach den QR-Code vor (die QR-Codes findest du in der HTML-Ansicht dieser E-Mail).\n\n")
+            .append(kvText("Bestellnummer", order.code))
+            .append(kvText("Tickets", order.qty + " × " + category));
+        if (order.printed) {
+            text.append("\nGedruckte Ballkarten: Abholung bei unserem Ticketverkauf mit Bestellnummer ")
+                .append(order.code).append(".\n");
+        }
+        text.append("\n").append(section("Deine Tickets"));
+
+        for (int i = 0; i < n; i++) {
+            Ticket t = list.get(i);
+            String cid = "ticket" + (i + 1) + "@maturaball";
+            images.add(new InlineImage(t.ticketNumber + ".png", qr.png(TicketService.qrPayload(t)), cid));
+            cards.add(ticketCard(t, i + 1, n, category, order.name, cid));
+            text.append("Ticket ").append(i + 1).append(" / ").append(n).append("\n")
+                .append(kvText("  Ticket-Nr.", t.ticketNumber))
+                .append(kvText("  Kategorie", category))
+                .append(kvText("  Name", order.name))
+                .append(kvText("  Sitzplatz", seatText(t)));
+            if (t.printedTicket) {
+                text.append("  ").append(printedText(t)).append("\n");
+            }
+            text.append("\n");
+        }
+        text.append(section("Für den Ballabend"))
+            .append(kvText("Datum", EVENT_DATE))
+            .append(kvText("Ort", EVENT_LOCATION))
+            .append(kvText("Einlass", EVENT_ADMISSION))
+            .append("\n- Jeder QR-Code ist nur einmal gültig – bitte nicht weitergeben.\n")
+            .append("- Bitte bring einen Lichtbildausweis mit.\n")
+            .append(textFooter());
+
+        return new Content(TICKETS_SUBJECT,
+            layout("Deine Ball-Tickets",
+                "Zahlung eingegangen – hier " + (n == 1 ? "ist dein Ticket" : "sind deine " + n + " Tickets")
+                    + " mit QR-Code.", cards),
+            text.toString(), images);
     }
 
     // ---- Login link -------------------------------------------------------------------------------
 
     public Content login(String name, String token) {
         String link = link("login/" + enc(token));
-        String html = p("Hallo " + esc(name) + ",")
-            + p("hier ist dein persönlicher Anmeldelink für den Ticketverkauf. Er funktioniert einmal.")
+        String html = card(badge()
+            + h1("Hallo " + esc(name) + ".")
+            + p("Hier ist dein persönlicher Anmeldelink für den Ticketverkauf. Er funktioniert genau einmal.")
             + button(link, "Jetzt anmelden")
-            + fine("Du hast keine Anmeldung angefordert? Dann ignoriere diese E-Mail einfach.");
-        return new Content(LOGIN_SUBJECT, layout("Anmeldung", html),
-            "Hallo " + name + ",\n\ndein Anmeldelink für den Ticketverkauf:\n" + link + "\n", List.of());
+            + muted("Button funktioniert nicht? <a href=\"" + esc(link) + "\" style=\"color:" + MUTED
+                + ";word-break:break-all\">" + esc(link) + "</a>", "0 0 20px")
+            + muted("Du hast keine Anmeldung angefordert? Dann ignoriere diese E-Mail einfach.", "0"));
+        String text = "Hallo " + name + ".\n\n"
+            + "Hier ist dein persönlicher Anmeldelink für den Ticketverkauf. Er funktioniert genau einmal:\n"
+            + link + "\n\nDu hast keine Anmeldung angefordert? Dann ignoriere diese E-Mail einfach.\n"
+            + textFooter();
+        return new Content(LOGIN_SUBJECT,
+            layout("Dein Anmeldelink", "Ein Klick und du bist im Ticketverkauf angemeldet.", List.of(html)),
+            text, List.of());
     }
 
-    // ---- building blocks --------------------------------------------------------------------------
+    // ---- content helpers --------------------------------------------------------------------------
 
     private String link(String hashPath) {
         return config.mail().publicUrl().replaceAll("/+$", "") + "/#" + hashPath;
     }
 
-    private String holdNotice(TicketOrder order) {
+    /** Only seated orders expire; standing orders are held until they are cancelled. */
+    private String confirmDeadline(TicketOrder order) {
         if (order.type() != TicketType.SEATED || order.seats.isEmpty() || order.seats.getFirst().reservedUntil == null) {
             return null;
         }
-        return "Deine Sitzplätze sind bis " + TIME.format(order.seats.getFirst().reservedUntil)
-            + " Uhr für dich reserviert. Ohne Bestätigung werden sie danach wieder freigegeben.";
+        return "Deine Plätze sind " + config.reservation().timeoutMinutes() + " Minuten für dich reserviert (bis "
+            + TIME.format(order.seats.getFirst().reservedUntil) + " Uhr). Ohne Bestätigung verfällt die "
+            + "Reservierung danach automatisch.";
     }
 
-    private static String summary(TicketOrder order) {
-        List<String> r = new ArrayList<>();
-        r.add(row(order.qty + " × " + esc(order.category.name) + " à " + money(order.category.price),
-            money(order.amount.subtract(order.printFee))));
+    /** Compact line items with seat chips and a total row; amounts right-aligned. */
+    private String positions(TicketOrder order) {
+        StringBuilder chips = new StringBuilder();
         for (Seat s : order.seats) {
-            r.add(row("", "<span style=\"color:#555\">" + esc(TicketService.label(s)) + "</span>"));
+            chips.append(chip(esc(TicketService.label(s))));
         }
+        List<String> rows = new ArrayList<>();
+        rows.add(item(order.qty + " × " + esc(order.category.name), "à " + money(order.category.price),
+            chips.toString(), money(order.amount.subtract(order.printFee))));
         if (order.printed) {
-            r.add(row(order.qty + " × gedruckte Ballkarte (zum Abholen)", money(order.printFee)));
-        } else {
-            r.add(row("<span style=\"color:#888\">Nur digitale Tickets per E-Mail</span>", ""));
+            rows.add(item("Gedruckte Ballkarten", order.qty + " × " + money(config.printedTicketFee())
+                + " · zum Abholen", "", money(order.printFee)));
         }
-        r.add("<tr><td style=\"padding:8px 0 0;border-top:2px solid " + RED + ";font-weight:bold\">Gesamt</td>"
-            + "<td align=\"right\" style=\"padding:8px 0 0;border-top:2px solid " + RED + ";font-weight:bold\">"
-            + money(order.amount) + (order.printed ? "<br><span style=\"font-weight:normal;font-size:12px;color:#555\">"
-            + "inkl. gedruckter Ballkarten</span>" : "") + "</td></tr>");
-        return rows(r);
+        rows.add("<tr><td valign=\"top\" style=\"padding:14px 16px 0 0;border-top:1px solid " + LINE + ";font:600 15px/1.4 "
+            + FONT + ";color:" + INK + "\">Gesamt"
+            + (order.printed ? "<div style=\"font:400 12px/1.5 " + FONT + ";color:" + MUTED
+                + "\">inkl. gedruckter Ballkarten</div>" : "")
+            + "</td><td align=\"right\" valign=\"top\" style=\"padding:14px 0 0;border-top:1px solid " + LINE
+            + ";font:700 17px/1.4 " + FONT + ";color:" + INK + ";" + NUM + "white-space:nowrap\">"
+            + money(order.amount) + "</td></tr>");
+        return TABLE + ">" + String.join("", rows) + "</table>";
     }
 
-    private static String summaryText(TicketOrder order) {
-        StringBuilder t = new StringBuilder(order.qty + " × " + order.category.name + ": "
-            + money(order.amount.subtract(order.printFee)) + "\n");
-        order.seats.forEach(s -> t.append("  ").append(TicketService.label(s)).append("\n"));
+    private String summaryText(TicketOrder order) {
+        StringBuilder t = new StringBuilder();
+        t.append(line(order.qty + " × " + order.category.name + " à " + money(order.category.price),
+            money(order.amount.subtract(order.printFee))));
+        order.seats.forEach(s -> t.append("    ").append(TicketService.label(s)).append("\n"));
         if (order.printed) {
-            t.append(order.qty).append(" × gedruckte Ballkarte (zum Abholen): ").append(money(order.printFee)).append("\n");
+            t.append(line("Gedruckte Ballkarten (" + order.qty + " × " + money(config.printedTicketFee()) + ")",
+                money(order.printFee)));
         }
-        t.append("Gesamt: ").append(money(order.amount)).append(order.printed ? " (inkl. gedruckter Ballkarten)" : "")
-            .append("\n");
+        t.append("-".repeat(TEXT_WIDTH)).append("\n");
+        t.append(line("Gesamt" + (order.printed ? " (inkl. gedruckter Ballkarten)" : ""), money(order.amount)));
         return t.toString();
     }
 
-    private static String layout(String title, String body) {
+    /** Grey payment card: bank fields on the left, GiroCode in a white box on the right (stacks on phones). */
+    private static String paymentCard(PaymentDto pay, String purpose) {
+        String fields = field("Empfänger", esc(pay.recipient()))
+            + field("IBAN", "<span style=\"white-space:nowrap;letter-spacing:.02em\">" + esc(iban(pay.iban()))
+                + "</span>")
+            + field("BIC", esc(pay.bic()))
+            + "<div style=\"font:500 12px/1.4 " + FONT + ";color:" + MUTED + "\">Verwendungszweck</div>"
+            + AUTO_TABLE + " style=\"margin:6px 0 0\"><tr><td bgcolor=\"#FFFFFF\" style=\"background:#FFFFFF;"
+            + "border:1px solid " + RED_LINE + ";border-radius:8px;padding:8px 12px;font:700 15px/1.4 " + FONT
+            + ";color:" + RED + ";" + NUM + "\">" + esc(purpose) + "</td></tr></table>"
+            + "<div style=\"margin:6px 0 0;font:400 12px/1.4 " + FONT + ";color:" + MUTED + "\">Bitte genau so "
+            + "angeben.</div>";
+        String qrBox = AUTO_TABLE + " align=\"center\"><tr><td bgcolor=\"#FFFFFF\" style=\"background:#FFFFFF;"
+            + "border:1px solid " + LINE + ";border-radius:12px;padding:10px\">"
+            + "<img src=\"cid:epc@maturaball\" width=\"148\" height=\"148\" alt=\"GiroCode (Zahlungs-QR-Code)\" "
+            + "style=\"display:block;width:148px;height:148px\"></td></tr></table>"
+            + "<div style=\"margin:10px 0 0;font:600 12px/1.4 " + FONT + ";color:" + INK + ";text-align:center\">"
+            + esc(GIROCODE_HINT) + "</div>"
+            + "<div style=\"margin:2px 0 0;font:400 11px/1.4 " + FONT + ";color:" + MUTED + ";text-align:center\">"
+            + esc(GIROCODE_APPS) + "</div>";
+        return TABLE + " bgcolor=\"" + SURFACE + "\" style=\"background:" + SURFACE + ";border-radius:12px;"
+            + "border-collapse:separate\"><tr><td style=\"padding:20px\">"
+            + TABLE + "><tr>"
+            + "<td class=\"col\" valign=\"top\" style=\"padding:0 20px 0 0\">" + fields + "</td>"
+            + "<td class=\"col qr\" width=\"170\" valign=\"top\" align=\"center\">" + qrBox + "</td>"
+            + "</tr></table></td></tr></table>";
+    }
+
+    /**
+     * One boarding-pass style ticket: header and large QR on white, a perforation (dashed line with
+     * side notches cut out of the card), then the ticket data and the ball-evening facts.
+     */
+    private static String ticketCard(Ticket t, int n, int of, String category, String name, String cid) {
+        String top = TABLE + "><tr>"
+            + "<td style=\"font:600 11px/1.4 " + FONT + ";letter-spacing:.08em;text-transform:uppercase;color:"
+            + RED + "\">Maturaball 2026</td>"
+            + "<td align=\"right\" style=\"font:500 12px/1.4 " + FONT + ";color:" + MUTED + ";" + NUM + "\">Ticket "
+            + n + " / " + of + "</td></tr></table>"
+            + "<div style=\"margin:10px 0 2px;font:700 22px/1.25 " + FONT + ";letter-spacing:-0.025em;color:" + INK
+            + "\">" + esc(category) + "</div>"
+            + "<div style=\"font:400 14px/1.5 " + FONT + ";color:" + MUTED + "\">" + esc(name) + "</div>"
+            + TABLE + " style=\"margin:20px 0 4px\"><tr><td align=\"center\" bgcolor=\"#FFFFFF\" "
+            + "style=\"background:#FFFFFF;padding:8px\"><img src=\"cid:" + cid + "\" width=\"220\" height=\"220\" "
+            + "alt=\"QR-Code für Ticket " + esc(t.ticketNumber) + "\" style=\"display:block;margin:0 auto;width:220px;"
+            + "height:220px;background:#FFFFFF\"></td></tr></table>";
+
+        String details = "<div style=\"font:500 12px/1.4 " + FONT + ";color:" + MUTED + "\">Ticket-Nr.</div>"
+            + "<div style=\"margin:2px 0 16px;font:700 18px/1.3 " + FONT + ";letter-spacing:.02em;color:" + INK + ";"
+            + NUM + "\">" + esc(t.ticketNumber) + "</div>"
+            + TABLE + "><tr>"
+            + "<td width=\"50%\" valign=\"top\" style=\"padding:0 12px 14px 0\">"
+            + field("Sitzplatz", esc(seatText(t))) + "</td>"
+            + "<td width=\"50%\" valign=\"top\" style=\"padding:0 0 14px\">" + field("Datum", esc(EVENT_DATE))
+            + "</td></tr><tr>"
+            + "<td width=\"50%\" valign=\"top\" style=\"padding:0 12px 0 0\">" + field("Ort", esc(EVENT_LOCATION))
+            + "</td>"
+            + "<td width=\"50%\" valign=\"top\">" + field("Einlass", esc(EVENT_ADMISSION)) + "</td>"
+            + "</tr></table>"
+            + (t.printedTicket ? "<div style=\"margin:4px 0 0\">" + chip(esc(printedText(t))) + "</div>" : "")
+            + "<div style=\"margin:16px 0 0;padding:14px 0 0;border-top:1px solid " + LINE + ";font:400 12px/1.6 "
+            + FONT + ";color:" + MUTED + "\">Bitte Lichtbildausweis mitbringen · QR-Code ist nur einmal gültig – "
+            + "bitte nicht weitergeben.</div>";
+
+        String notch = "<div style=\"width:11px;height:22px;background:" + CANVAS + ";border:1px solid " + LINE
+            + ";font-size:0;line-height:0;";
+        return TABLE + " style=\"border-collapse:separate\"><tr>"
+            + "<td colspan=\"3\" class=\"tpx\" bgcolor=\"#FFFFFF\" style=\"background:#FFFFFF;border:1px solid " + LINE
+            + ";border-bottom:0;border-radius:16px 16px 0 0;padding:28px 32px 12px\">" + top + "</td></tr>"
+            // Perforation: half-circle notches in the canvas colour on both edges, dashed line between.
+            + "<tr><td width=\"12\" bgcolor=\"#FFFFFF\" style=\"background:#FFFFFF;font-size:0;line-height:0\">"
+            + notch + "border-left:0;border-radius:0 12px 12px 0\">&nbsp;</div></td>"
+            + "<td valign=\"middle\" bgcolor=\"#FFFFFF\" style=\"background:#FFFFFF;padding:0 8px\">"
+            + "<div style=\"border-top:2px dashed " + LINE + ";height:0;font-size:0;line-height:0\">&nbsp;</div></td>"
+            + "<td width=\"12\" bgcolor=\"#FFFFFF\" style=\"background:#FFFFFF;font-size:0;line-height:0\">"
+            + notch + "border-right:0;border-radius:12px 0 0 12px\">&nbsp;</div></td></tr>"
+            + "<tr><td colspan=\"3\" class=\"tpx\" bgcolor=\"#FFFFFF\" style=\"background:#FFFFFF;border:1px solid "
+            + LINE + ";border-top:0;border-radius:0 0 16px 16px;padding:20px 32px 26px\">" + details + "</td></tr>"
+            + "</table>";
+    }
+
+    private static String seatText(Ticket t) {
+        return t.seat == null ? "Ohne fixen Sitzplatz" : TicketService.label(t.seat);
+    }
+
+    /** Digital ticket and printed ball card share one identity: one admission. */
+    private static String printedText(Ticket t) {
+        return "Inkl. gedruckter Ballkarte (Ticket-Nr. " + t.ticketNumber + ")";
+    }
+
+    // ---- HTML building blocks ---------------------------------------------------------------------
+
+    /** Light canvas with the given cards stacked in one 560px column, and a quiet footer below. */
+    /** Payment deadline sentence with the concrete due date (mail 1 and 2). */
+    private String deadlineText(TicketOrder order) {
+        return "Zahlungsfrist für Überweisungen: " + payment.deadlineDays() + " Tage ab Reservierung (fällig bis "
+            + DATE.format(payment.dueAt(order)) + "). Nicht rechtzeitig bezahlte Reservierungen werden "
+            + "automatisch storniert.";
+    }
+
+    private String deadlineHtml(TicketOrder order) {
+        return "<b style=\"color:" + INK + "\">Zahlungsfrist für Überweisungen: " + payment.deadlineDays()
+            + " Tage ab Reservierung</b> – fällig bis <b style=\"color:" + INK + ";" + NUM + "\">"
+            + DATE.format(payment.dueAt(order)) + "</b>. Nicht rechtzeitig bezahlte Reservierungen werden "
+            + "automatisch storniert.";
+    }
+
+    private String layout(String title, String preheader, List<String> cards) {
+        String spacer = "<div style=\"height:16px;line-height:16px;font-size:0\">&nbsp;</div>";
         return "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">"
-            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>"
-            + "<body style=\"margin:0;padding:0;background:#f6f1e7\">"
-            + "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr><td align=\"center\" style=\"padding:16px 8px\">"
-            + "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:560px;background:#fff;"
-            + "border-radius:12px;overflow:hidden;font:15px/1.5 Arial,Helvetica,sans-serif;color:#222\">"
-            + "<tr><td style=\"background:" + RED + ";padding:18px 24px;border-bottom:4px solid " + GOLD + "\">"
-            + "<div style=\"font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:" + GOLD + "\">Maturaball HTL Leonding</div>"
-            + "<div style=\"font-size:21px;font-weight:bold;color:#fff\">" + esc(title) + "</div></td></tr>"
-            + "<tr><td style=\"padding:22px 24px\">" + body + "</td></tr>"
-            + "<tr><td style=\"padding:12px 24px;background:#faf6ee;font-size:11px;color:#888\">"
-            + "Maturaballkomitee der HTL Leonding · automatisch versendet</td></tr>"
-            + "</table></td></tr></table></body></html>";
+            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            + "<meta name=\"x-apple-disable-message-reformatting\">"
+            + "<meta name=\"color-scheme\" content=\"light\"><meta name=\"supported-color-schemes\" content=\"light\">"
+            + "<title>" + esc(title) + "</title>"
+            + "<style>body{margin:0;padding:0;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%}"
+            + "img{border:0;outline:none;text-decoration:none;"
+            + "-ms-interpolation-mode:bicubic}"
+            + "@media only screen and (max-width:600px){.wrap{padding:20px 12px!important}"
+            + ".card{padding:26px 22px!important}.tpx{padding-left:22px!important;padding-right:22px!important}"
+            + ".hero{font-size:30px!important}.btn{width:100%!important}.btn a{display:block!important}"
+            + ".col{display:block!important;width:100%!important;padding:0!important}"
+            + ".qr{padding:20px 0 0!important}}</style></head>"
+            + "<body style=\"margin:0;padding:0;background:" + CANVAS + "\">"
+            // Preview text in the inbox list, hidden in the mail itself.
+            + "<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all\">" + esc(preheader)
+            + "</div>"
+            + TABLE + " bgcolor=\"" + CANVAS + "\" style=\"background:" + CANVAS + "\"><tr>"
+            + "<td align=\"center\" class=\"wrap\" style=\"padding:40px 16px\">"
+            + "<!--[if mso]><table role=\"presentation\" width=\"560\" align=\"center\" cellpadding=\"0\" "
+            + "cellspacing=\"0\"><tr><td><![endif]-->"
+            + "<div style=\"max-width:560px;margin:0 auto;text-align:left\">"
+            + String.join(spacer, cards)
+            + "<div style=\"padding:24px 8px 0;font:400 12px/1.6 " + FONT + ";color:" + MUTED + ";text-align:center\">"
+            + "Maturaball der HTL Leonding · CARS – 5 Jahre auf der Überholspur<br>"
+            + "Fragen? Schreib uns an <a href=\"mailto:" + esc(config.supportEmail()) + "\" style=\"color:" + MUTED
+            + "\">" + esc(config.supportEmail()) + "</a><br>"
+            + "Diese E-Mail wurde automatisch versendet.</div>"
+            + "</div>"
+            + "<!--[if mso]></td></tr></table><![endif]-->"
+            + "</td></tr></table></body></html>";
+    }
+
+    private static String card(String html) {
+        return TABLE + " bgcolor=\"#FFFFFF\" style=\"background:#FFFFFF;border:1px solid " + LINE + ";"
+            + "border-radius:16px;border-collapse:separate\"><tr><td class=\"card\" style=\"padding:36px\">" + html
+            + "</td></tr></table>";
+    }
+
+    private static String badge() {
+        return AUTO_TABLE + "><tr><td style=\"background:" + RED_TINT + ";border:1px solid " + RED_LINE + ";"
+            + "border-radius:999px;padding:5px 12px;font:600 11px/1.2 " + FONT + ";letter-spacing:.06em;color:" + RED
+            + "\">MATURABALL HTL LEONDING · 2026</td></tr></table>";
+    }
+
+    private static String pill(String text, String bg, String fg, String border) {
+        return "<span style=\"display:inline-block;background:" + bg + ";border:1px solid " + border + ";"
+            + "border-radius:999px;padding:4px 10px;font:600 12px/1.2 " + FONT + ";color:" + fg
+            + ";white-space:nowrap\">" + esc(text) + "</span>";
+    }
+
+    private static String chip(String html) {
+        return "<span style=\"display:inline-block;margin:6px 6px 0 0;background:" + CHIP + ";border-radius:6px;"
+            + "padding:3px 8px;font:500 12px/1.5 " + FONT + ";color:#4A4A50;" + NUM + "\">" + html + "</span>";
+    }
+
+    private static String h1(String html) {
+        return "<h1 style=\"margin:24px 0 8px;font:700 24px/1.25 " + FONT + ";letter-spacing:-0.025em;color:" + INK
+            + "\">" + html + "</h1>";
     }
 
     private static String p(String html) {
-        return "<p style=\"margin:0 0 14px\">" + html + "</p>";
+        return "<p style=\"margin:0 0 16px;font:400 15px/1.6 " + FONT + ";color:" + BODY + "\">" + html + "</p>";
     }
 
-    private static String h(String text) {
-        return "<div style=\"font-weight:bold;color:" + RED + ";margin:18px 0 6px\">" + esc(text) + "</div>";
+    private static String muted(String html, String margin) {
+        return "<p style=\"margin:" + margin + ";font:400 13px/1.55 " + FONT + ";color:" + MUTED + "\">" + html
+            + "</p>";
     }
 
-    private static String note(String html) {
-        return "<div style=\"background:#fdf6d8;border-left:4px solid " + GOLD + ";padding:10px 12px;margin:0 0 16px;"
-            + "font-size:14px\">" + html + "</div>";
+    /** Small uppercase section label. */
+    private static String label(String html) {
+        return "<div style=\"margin:32px 0 12px;font:600 12px/1.4 " + FONT + ";letter-spacing:.06em;"
+            + "text-transform:uppercase;color:" + MUTED + "\">" + html + "</div>";
     }
 
-    private static String fine(String text) {
-        return "<p style=\"margin:16px 0 0;font-size:12px;color:#888\">" + esc(text) + "</p>";
+    /** Stacked label/value pair. */
+    private static String field(String label, String valueHtml) {
+        return "<div style=\"font:500 12px/1.4 " + FONT + ";color:" + MUTED + "\">" + esc(label) + "</div>"
+            + "<div style=\"margin:2px 0 12px;font:600 15px/1.45 " + FONT + ";color:" + INK + ";" + NUM + "\">"
+            + valueHtml + "</div>";
     }
 
+    private static String surface(String html, String margin) {
+        return TABLE + " bgcolor=\"" + SURFACE + "\" style=\"margin:" + margin + ";background:" + SURFACE + ";"
+            + "border-radius:12px;border-collapse:separate\"><tr><td style=\"padding:16px 18px;font:400 14px/1.55 "
+            + FONT + ";color:" + BODY + "\">" + html + "</td></tr></table>";
+    }
+
+    /** Solid burgundy button; full width on phones. */
     private static String button(String href, String label) {
-        return "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:20px 0 8px\">"
-            + "<tr><td align=\"center\" style=\"background:" + RED + ";border-radius:8px\">"
-            + "<a href=\"" + esc(href) + "\" style=\"display:block;padding:15px 12px;color:" + GOLD + ";font-size:16px;"
-            + "font-weight:bold;text-decoration:none\">" + esc(label) + "</a></td></tr></table>"
-            + "<p style=\"margin:0;font-size:11px;color:#888;word-break:break-all\">" + esc(href) + "</p>";
+        return AUTO_TABLE + " class=\"btn\" style=\"margin:24px 0 14px\"><tr><td align=\"center\" bgcolor=\"" + RED
+            + "\" style=\"background:" + RED + ";border-radius:10px\"><a href=\"" + esc(href) + "\" target=\"_blank\" "
+            + "style=\"display:inline-block;padding:14px 24px;font:700 15px/1.3 " + FONT + ";color:#FFFFFF;"
+            + "text-decoration:none;border-radius:10px\">" + esc(label) + "</a></td></tr></table>";
     }
 
-    private static String rows(List<String> rows) {
-        return "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"font-size:14px;margin:0 0 14px\">"
-            + String.join("", rows) + "</table>";
+    /** Line item: title, muted detail and optional chips on the left; amount right-aligned. */
+    private static String item(String title, String detail, String chips, String amount) {
+        return "<tr><td valign=\"top\" style=\"padding:0 16px 14px 0\">"
+            + "<div style=\"font:600 15px/1.4 " + FONT + ";color:" + INK + "\">" + title + "</div>"
+            + "<div style=\"font:400 13px/1.5 " + FONT + ";color:" + MUTED + ";" + NUM + "\">" + esc(detail) + "</div>"
+            + chips + "</td><td align=\"right\" valign=\"top\" style=\"padding:0 0 14px;font:500 15px/1.4 " + FONT
+            + ";color:" + INK + ";" + NUM + "white-space:nowrap\">" + amount + "</td></tr>";
     }
 
-    private static String row(String label, String value) {
-        return "<tr><td style=\"padding:3px 10px 3px 0;color:#555;vertical-align:top\">" + label + "</td>"
-            + "<td align=\"right\" style=\"padding:3px 0;vertical-align:top\">" + value + "</td></tr>";
+    // ---- plain-text building blocks ---------------------------------------------------------------
+
+    private static String section(String title) {
+        String upper = title.toUpperCase(Locale.GERMAN);
+        return upper + "\n" + "=".repeat(Math.min(TEXT_WIDTH, upper.length())) + "\n";
     }
+
+    private static String kvText(String label, String value) {
+        return String.format("%-20s %s\n", label + ":", value);
+    }
+
+    /** Left text and a right-aligned amount on one line (amount on its own line if it doesn't fit). */
+    private static String line(String left, String right) {
+        int gap = TEXT_WIDTH - left.length() - right.length();
+        return gap >= 2
+            ? left + " ".repeat(gap) + right + "\n"
+            : left + "\n" + " ".repeat(Math.max(0, TEXT_WIDTH - right.length())) + right + "\n";
+    }
+
+    private String textFooter() {
+        return "\n--\nMaturaball der HTL Leonding · CARS – 5 Jahre auf der Überholspur\n"
+            + "Fragen? Schreib uns an " + config.supportEmail() + "\n"
+            + "Diese E-Mail wurde automatisch versendet.\n";
+    }
+
+    // ---- formatting -------------------------------------------------------------------------------
 
     static String money(BigDecimal amount) {
         NumberFormat f = NumberFormat.getNumberInstance(Locale.GERMANY);

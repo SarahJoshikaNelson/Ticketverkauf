@@ -1,5 +1,5 @@
 import { Component, computed, inject, input } from '@angular/core';
-import { money, typeLabel } from '../core/format';
+import { dateOnly, money, typeLabel } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
 import { Order } from '../core/models';
@@ -38,6 +38,7 @@ import { StatusBadgeComponent } from './status-badge.component';
                 <span ballStatusBadge [status]="o.status"></span>
                 <h2>{{ o.qty }} × {{ typeLabel(o.type) }}</h2>@if (o.printed) {<p>inkl. gedruckter Ballkarten zum Abholen</p>}
                 <p>{{ o.id }} · {{ o.name }}<br>{{ o.email }}</p>
+                @if (o.paymentDueAt) {<p class="small"><strong>Zahlungsfrist: bis {{ dateOnly(o.paymentDueAt) }}</strong> – danach wird die Reservierung automatisch storniert.</p>}
                 @if (o.seats.length) {
                   <p class="muted">@for (s of o.seats; track $index) {@if (!$first) {<br>}{{ inventory.seatLabel(s) }}}</p>
                 }
@@ -56,6 +57,7 @@ import { StatusBadgeComponent } from './status-badge.component';
 export class AccountPage {
   readonly inventory = inject(InventoryStore);
   readonly modal = inject(ModalService);
+  readonly dateOnly = dateOnly;
   private readonly session = inject(SessionService);
   private readonly booking = inject(BookingStore);
   private readonly toast = inject(ToastService);

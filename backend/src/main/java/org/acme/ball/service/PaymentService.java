@@ -1,5 +1,8 @@
 package org.acme.ball.service;
 
+import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.math.RoundingMode;
 import java.text.Normalizer;
@@ -13,10 +16,29 @@ import org.acme.ball.entity.TicketOrder;
 @ApplicationScoped
 public class PaymentService {
 
+    private static final ZoneId VIENNA = ZoneId.of("Europe/Vienna");
+
     private final BallConfig.Payment config;
 
     public PaymentService(BallConfig config) {
         this.config = config.payment();
+    }
+
+    /**
+     * When an order must be paid: the end of the day (Vienna) {@code deadline-days} after the
+     * reservation, e.g. reserved on 15.12. 10:00 → due 22.12. 23:59:59.
+     */
+    public Instant dueAt(TicketOrder order) {
+        return dueAt(order.createdAt);
+    }
+
+    public Instant dueAt(Instant reservedAt) {
+        return reservedAt.atZone(VIENNA).toLocalDate().plusDays(config.deadlineDays())
+            .atTime(LocalTime.MAX).atZone(VIENNA).toInstant();
+    }
+
+    public int deadlineDays() {
+        return config.deadlineDays();
     }
 
     /** A unique, readable transfer reference derived from the order's database id. */

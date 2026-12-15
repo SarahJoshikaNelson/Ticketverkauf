@@ -1,5 +1,6 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, DestroyRef, computed, inject } from '@angular/core';
 import { BookingStore } from '../core/booking.store';
+import { ConfigStore } from '../core/config.store';
 import { money, typeLabel } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
@@ -20,7 +21,7 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
       <main id="main" class="container section"><div class="empty">Die Ticketdaten konnten gerade nicht geladen werden.<br><button class="text-link" (click)="inventory.load()">Erneut versuchen</button></div></main>
     } @else {
       <main class="container" id="main">
-        <div class="page-head"><span class="eyebrow">Dein Ticket zur Zielgeraden</span><h1>Wir sehen uns <span class="serif">im Palais.</span></h1><p>Such dir deinen Platz aus. Den Rest erledigen wir Schritt für Schritt.</p><ball-availability-overview /></div>
+        <div class="page-head"><span class="eyebrow">Dein Ticket zur Zielgeraden</span><h1>Wir sehen uns <span class="serif">im Palais.</span></h1><p>Such dir deinen Platz aus. Den Rest erledigen wir Schritt für Schritt.</p><ball-availability-overview />@if (config.presaleMessage(); as msg) {<div class="notice presale-notice" role="status"><svg ballIcon="calendar"></svg> {{ msg }}</div>}</div>
         <div class="steps" aria-label="Buchungsfortschritt">
           @for (name of stepNames; track name; let i = $index) {
             <div class="step" [class.active]="step() === i + 1" [class.complete]="step() > i + 1" [attr.aria-current]="step() === i + 1 ? 'step' : null"><span>{{ step() > i + 1 ? '✓' : i + 1 }}</span>{{ name }}</div>
@@ -28,16 +29,22 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
         </div>
         <div class="booking-layout">
           <div class="booking-content">
+            @if (step() > 1 && booking.holdUntil() !== null) {
+              <div class="notice hold-timer" [class.soon]="booking.holdRemainingMs() <= 60_000" role="timer" aria-live="off"><svg ballIcon="clock"></svg><span>Deine Plätze sind für <strong>{{ booking.holdLabel() }}</strong> Min. reserviert.</span></div>
+            }
             @switch (step()) {
               @case (1) {
                 <section class="panel">
                   <h2>Wie möchtest du mitfeiern?</h2>
                   <div class="choice-grid">
                     @for (type of types; track type) {
-                      <button class="choice" [class.selected]="d().type === type" (click)="booking.setType(type)" [attr.aria-pressed]="d().type === type" [disabled]="a.remaining(type) === 0"><svg [ballIcon]="type === 'seated' ? 'seat' : 'ticket'"></svg><h3>{{ typeLabel(type) }}</h3><p>{{ type === 'seated' ? 'Mit eigenem Platz im Saal deiner Wahl.' : 'Freier Zugang zum Ball und zur Tanzfläche.' }}</p><strong>{{ money(inventory.prices()[type]) }}</strong><span class="ticket-availability" [class.sold-out]="a.remaining(type) === 0">@if (a.remaining(type) === 0) {Ausverkauft} @else {Noch <b>{{ a.remaining(type) }}</b> {{ a.unitLabel(type, a.remaining(type)) }} verfügbar}</span></button>
+                      <button class="choice" [class.selected]="d().type === type" (click)="booking.setType(type)" [attr.aria-pressed]="d().type === type" [disabled]="a.remaining(type) === 0"><svg [ballIcon]="type === 'seated' ? 'seat' : 'ticket'"></svg><h3>{{ typeLabel(type) }}</h3><p>{{ type === 'seated' ? 'Mit eigenem Platz im Saal deiner Wahl.' : 'Freier Zugang zum Ball und zur Tanzfläche.' }}</p><strong>{{ money(inventory.prices()[type]) }}</strong><span class="ticket-availability" [class.sold-out]="a.remaining(type) === 0">@if (a.remaining(type) === 0) {Ausverkauft} @else {Noch <b>{{ a.count(type) }}</b> {{ a.unitLabel(type, a.remaining(type)) }} verfügbar}</span></button>
                     }
                   </div>
                   <p class="availability-note">Aktuelle Verfügbarkeit. Offene Reservierungen sind bereits abgezogen; deine Auswahl wird erst beim Absenden reserviert.</p>
+                  @if (booking.conflict(); as msg) {
+                    <div class="notice booking-conflict" role="alert"><svg ballIcon="info"></svg> {{ msg }}</div>
+                  }
                   @if (d().type === 'standing') {
                     <div class="quantity-row"><span>Wie viele Tickets brauchst du?</span><div class="quantity"><button (click)="booking.changeQty(-1)" aria-label="Ein Ticket weniger" [disabled]="d().qty === 1">−</button><span aria-live="polite">{{ d().qty }}</span><button (click)="booking.changeQty(1)" aria-label="Ein Ticket mehr" [disabled]="d().qty >= maxStanding()">+</button></div></div>
                     @if (d().qty > a.remaining('standing')) {
@@ -104,6 +111,7 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                     <button class="choice" role="radio" [class.selected]="d().printed === false" [attr.aria-checked]="d().printed === false" (click)="booking.setPrinted(false)"><svg ballIcon="mail"></svg><h3>Nur digital</h3><p>Tickets mit QR-Code per E-Mail.</p><strong>+ {{ money(0) }}</strong></button>
                     <button class="choice" role="radio" [class.selected]="d().printed === true" [attr.aria-checked]="d().printed === true" (click)="booking.setPrinted(true)"><svg ballIcon="ticket"></svg><h3>Digital + gedruckt</h3><p>Zusätzlich gedruckte Ballkarten zum Abholen bei unserem Ticketverkauf.</p><strong>+ {{ money(inventory.printedTicketFee()) }} pro Ticket</strong></button>
                   </div>
+                  <div class="notice"><svg ballIcon="calendar"></svg> <strong>Zahlungsfrist für Überweisungen: {{ config.deadlineDays() }} Tage ab Reservierung</strong> – bei einer Reservierung heute also bis {{ config.dueDateIfReservedNow() }}. Nicht rechtzeitig bezahlte Reservierungen werden automatisch storniert.</div>
                   <div class="notice"><svg ballIcon="wallet"></svg> Bezahlen kannst du nach der Bestätigung per Überweisung (IBAN oder GiroCode) oder bar bei unserem Ticketverkauf.</div>
                   <div class="notice"><svg ballIcon="mail"></svg> Nach dem Absenden bekommst du eine E-Mail an <strong>{{ d().email }}</strong>. Bitte bestätige darin deine Reservierung.</div>
                 </section>
@@ -127,13 +135,13 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
             <div class="summary-total"><span>Gesamt</span><strong>{{ money(booking.total()) }}</strong></div>
             @switch (step()) {
               @case (1) {
-                <button class="button yellow full" (click)="booking.next()" [disabled]="!booking.selectionAvailable()">Weiter zu deinen Daten</button>
+                <button class="button yellow full" (click)="booking.next()" [disabled]="!booking.selectionAvailable() || booking.busy() || !config.open()">{{ !config.open() ? config.closedLabel() : booking.busy() ? 'Plätze werden reserviert …' : 'Weiter zu deinen Daten' }}</button>
               }
               @case (2) {
                 <button class="button yellow full" type="submit" form="contact-form">Buchung überprüfen</button>
               }
               @default {
-                <button class="button yellow full" (click)="booking.placeOrder()" [disabled]="booking.busy() || d().printed === null">Verbindlich reservieren</button>
+                <button class="button yellow full" (click)="booking.placeOrder()" [disabled]="booking.busy() || d().printed === null || !config.open()">Verbindlich reservieren</button>
               }
             }
             <p><svg ballIcon="shield"></svg> Bezahlung per Überweisung, keine Kartendaten nötig.</p>
@@ -149,6 +157,7 @@ export class BookingPage {
   readonly inventory = inject(InventoryStore);
   readonly booking = inject(BookingStore);
   readonly modal = inject(ModalService);
+  readonly config = inject(ConfigStore);
   readonly user = inject(SessionService).user;
 
   readonly ready = computed(() => this.inventory.data() !== null);
@@ -163,6 +172,14 @@ export class BookingPage {
   readonly stepNames = ['Ticket & Platz', 'Deine Daten', 'Überprüfen', 'Bestätigung'];
   readonly money = money;
   readonly typeLabel = typeLabel;
+
+  constructor() {
+    // While seats are being chosen, keep the plan fresh so seats others just reserved show up.
+    const poll = setInterval(() => {
+      if (this.step() === 1 && this.d().type === 'seated' && !this.booking.busy()) void this.booking.refreshPlan();
+    }, 15_000);
+    inject(DestroyRef).onDestroy(() => clearInterval(poll));
+  }
 
   isSelected(table: number, seat: number): boolean {
     const d = this.d();

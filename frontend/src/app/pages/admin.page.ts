@@ -1,6 +1,15 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
+import { AdminAuthService } from '../core/admin-auth.service';
 import { AdminStore, AdminTab, AdminView } from '../core/admin.store';
-import { dateTime, money, paymentMethodText, ticketCounts, typeLabel } from '../core/format';
+import { ApiError, NETWORK_ERROR_MESSAGE } from '../core/api.service';
+import {
+  count,
+  dateTime,
+  money,
+  paymentMethodText,
+  ticketCounts,
+  typeLabel,
+} from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
 import { Order, OrderStatus } from '../core/models';
@@ -30,9 +39,26 @@ type SeatState = { order: Order; status: OrderStatus };
     .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
     .table-action.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
     .view-tabs { margin: 0 0 16px; }
+    .ticket-numbers { font-variant-numeric: tabular-nums; }
   `,
   template: `
     <ball-header active="admin" />
+    @if (!auth.authenticated()) {
+      <main id="main" class="admin-login">
+        <form class="admin-login-card" (submit)="login($event)">
+          <span class="eyebrow">Ballkomitee</span>
+          <h1>Admin-Bereich</h1>
+          <p>Bitte gib das Admin-Passwort ein, um Bestellungen und Zahlungen zu verwalten.</p>
+          @if (auth.notice(); as notice) {
+            <div class="notice" role="status"><svg ballIcon="info"></svg> {{ notice }}</div>
+          }
+          <label class="field"><span>Passwort</span><input name="password" type="password" autocomplete="current-password" required autofocus maxlength="200" [attr.aria-invalid]="loginError() ? 'true' : null" aria-describedby="admin-login-error"></label>
+          <p class="error" id="admin-login-error" role="alert">{{ loginError() }}</p>
+          <button class="button full" type="submit" [disabled]="loginBusy()">{{ loginBusy() ? 'Wird geprüft …' : 'Anmelden' }}</button>
+          <a href="#home" class="text-link">Zur Ballwebsite</a>
+        </form>
+      </main>
+    } @else {
     <main id="main" class="admin-shell">
       <aside class="admin-side">
         <span class="eyebrow">Ballkomitee</span>
@@ -42,8 +68,7 @@ type SeatState = { order: Order; status: OrderStatus };
         <div class="side-note">FINANZTEAM<br>Zahlungen abgleichen und Eintrittskarten freigeben.<br><br><a href="#home" class="text-link">Zur Ballwebsite</a></div>
       </aside>
       <section class="admin-main">
-        <div class="admin-title"><div><h1>{{ admin.tab() === 'orders' ? 'Bestellungen im Blick.' : 'Alles auf einen Blick.' }}</h1><p>Das Cockpit für euer Finanzteam · HTL Leonding Maturaball</p></div><button class="button light compact" (click)="admin.exportCsv()" [disabled]="!ready()"><svg ballIcon="download"></svg> CSV exportieren</button></div>
-        <p class="admin-notice"><svg ballIcon="info"></svg> Achtung: Dieser Bereich ist noch nicht passwortgeschützt.</p>
+        <div class="admin-title"><div><h1>{{ admin.tab() === 'orders' ? 'Bestellungen im Blick.' : 'Alles auf einen Blick.' }}</h1><p>Das Cockpit für euer Finanzteam · HTL Leonding Maturaball</p></div><div class="admin-title-actions"><button class="button light compact" (click)="admin.exportCsv()" [disabled]="!ready()"><svg ballIcon="download"></svg> CSV exportieren</button><span class="session-timer" [class.soon]="auth.expiringSoon()" title="Ohne Aktivität wirst du nach 15 Minuten automatisch abgemeldet. Solange du arbeitest, verlängert sich die Sitzung von selbst.">{{ auth.remainingLabel() }}</span><button class="button light compact" (click)="auth.logout()"><svg ballIcon="logout"></svg> Abmelden</button></div></div>
         <div class="hall-tabs admin-mobile-tabs">
           @for (t of tabs; track t.id) {
             <button class="pill" [class.active]="admin.tab() === t.id" (click)="admin.tab.set(t.id)">{{ t.label }}</button>
@@ -54,8 +79,8 @@ type SeatState = { order: Order; status: OrderStatus };
         } @else {
           @let c = counts();
           <div class="metrics">
-            <article class="metric"><svg ballIcon="ticket"></svg><span class="metric-label">Standard-Tickets verkauft</span><strong>{{ c.standing.paid }}</strong><small>{{ c.standing.payment + c.standing.email }} reserviert · {{ c.standing.free }} von {{ c.standing.capacity }} frei</small></article>
-            <article class="metric"><svg ballIcon="seat"></svg><span class="metric-label">Sitzplatz-Tickets verkauft</span><strong>{{ c.seated.paid }}</strong><small>{{ c.seated.payment + c.seated.email }} reserviert · {{ c.seated.free }} von {{ c.seated.capacity }} frei</small></article>
+            <article class="metric"><svg ballIcon="ticket"></svg><span class="metric-label">Standard-Tickets verkauft</span><strong>{{ c.standing.paid }}</strong><small>{{ c.standing.payment + c.standing.email }} reserviert · {{ count(c.standing.free) }} von {{ count(c.standing.capacity) }} frei</small></article>
+            <article class="metric"><svg ballIcon="seat"></svg><span class="metric-label">Sitzplatz-Tickets verkauft</span><strong>{{ c.seated.paid }}</strong><small>{{ c.seated.payment + c.seated.email }} reserviert · {{ count(c.seated.free) }} von {{ count(c.seated.capacity) }} frei</small></article>
             <article class="metric"><svg ballIcon="clock"></svg><span class="metric-label">Reserviert (offen)</span><strong>{{ c.all.payment + c.all.email }}</strong><small>{{ c.all.payment }} Zahlung offen · {{ c.all.email }} E-Mail unbestätigt</small></article>
             <article class="metric"><svg ballIcon="wallet"></svg><span class="metric-label">Gedruckte Ballkarten</span><strong>{{ c.all.printed }}</strong><small>{{ c.all.printedPaid }} bezahlt · {{ c.all.printed - c.all.printedPaid }} offen (+ {{ money(inventory.printedTicketFee()) }}/Ticket)</small></article>
           </div>
@@ -68,7 +93,7 @@ type SeatState = { order: Order; status: OrderStatus };
                     <thead><tr><th>Kategorie</th><th>Verkauft (bezahlt)</th><th>Zahlung offen</th><th>E-Mail unbestätigt</th><th>Noch frei</th><th>Kapazität</th><th>davon gedruckt</th></tr></thead>
                     <tbody>
                       @for (row of countRows(); track row.label) {
-                        <tr [class.total]="row.label === 'Gesamt'"><td>{{ row.label }}</td><td>{{ row.c.paid }}</td><td>{{ row.c.payment }}</td><td>{{ row.c.email }}</td><td>{{ row.c.free }}</td><td>{{ row.c.capacity }}</td><td>{{ row.c.printed }}</td></tr>
+                        <tr [class.total]="row.label === 'Gesamt'"><td>{{ row.label }}</td><td>{{ count(row.c.paid) }}</td><td>{{ row.c.payment }}</td><td>{{ row.c.email }}</td><td>{{ count(row.c.free) }}</td><td>{{ count(row.c.capacity) }}</td><td>{{ row.c.printed }}</td></tr>
                       }
                     </tbody>
                   </table>
@@ -101,7 +126,7 @@ type SeatState = { order: Order; status: OrderStatus };
                 <div class="table-toolbar">
                   <h2>Bestellungen</h2>
                   <div class="filters">
-                    <input id="admin-search" class="search" aria-label="Bestellungen durchsuchen" placeholder="Name, E-Mail oder Bestellnr." [value]="admin.search()" (input)="admin.search.set(value($event))">
+                    <input id="admin-search" class="search" aria-label="Bestellungen durchsuchen" placeholder="Name, E-Mail, Bestell- oder Ticket-Nr." [value]="admin.search()" (input)="admin.search.set(value($event))">
                   </div>
                 </div>
                 <div class="hall-tabs view-tabs" role="tablist" aria-label="Ansicht wählen">
@@ -115,9 +140,9 @@ type SeatState = { order: Order; status: OrderStatus };
                     <tbody id="order-rows">
                       @for (o of admin.filtered(); track o.id) {
                         <tr>
-                          <td><strong>{{ o.id }}</strong><small>Bestellt {{ dateTime(o.created) }}</small></td>
+                          <td><strong class="mono">{{ o.id }}</strong><small>Bestellt {{ dateTime(o.created) }}</small></td>
                           <td>{{ o.name }}<small>{{ o.email }}</small></td>
-                          <td>{{ o.qty }} × {{ typeLabel(o.type) }}<small>{{ o.printed ? 'inkl. ' + o.qty + ' gedruckte Ballkarten (+ ' + money(o.printFee) + ')' : 'Nur digital' }}</small></td>
+                          <td>{{ o.qty }} × {{ typeLabel(o.type) }}<small>{{ o.printed ? 'inkl. ' + o.qty + ' gedruckte Ballkarten (+ ' + money(o.printFee) + ')' : 'Nur digital' }}</small>@if (o.tickets?.length) {<small class="ticket-numbers">{{ ticketNumbers(o) }}</small>}</td>
                           <td>{{ money(o.amount) }}@if (o.printed) {<small>inkl. gedruckter Ballkarten</small>}</td>
                           <td><span ballStatusBadge [status]="o.status"></span>@if (o.status === 'payment') {<small>E-Mail bestätigt</small>}</td>
                           <td>@if (o.paidAt) {{{ dateTime(o.paidAt) }}<small>{{ o.paymentMethod ? paymentMethodText[o.paymentMethod] : '' }}</small>} @else {–}</td>
@@ -144,11 +169,15 @@ type SeatState = { order: Order; status: OrderStatus };
         }
       </section>
     </main>
+    }
     <ball-footer />
   `,
 })
 export class AdminPage {
   readonly admin = inject(AdminStore);
+  readonly auth = inject(AdminAuthService);
+  readonly loginBusy = signal(false);
+  readonly loginError = signal('');
   readonly inventory = inject(InventoryStore);
   readonly modal = inject(ModalService);
 
@@ -201,6 +230,7 @@ export class AdminPage {
   });
 
   readonly money = money;
+  readonly count = count;
   readonly dateTime = dateTime;
   readonly typeLabel = typeLabel;
   readonly paymentMethodText = paymentMethodText;
@@ -224,6 +254,33 @@ export class AdminPage {
 
   viewCount(view: AdminView): number {
     return view === 'all' ? this.admin.orders().length : this.admin.orders().filter((o) => o.status === view).length;
+  }
+
+  ticketNumbers(o: Order): string {
+    const nums = (o.tickets ?? []).map((t) => t.ticketNumber);
+    return nums.length > 2 ? `${nums[0]} – ${nums[nums.length - 1]}` : nums.join(', ');
+  }
+
+  async login(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (this.loginBusy()) return;
+    const form = event.target as HTMLFormElement;
+    const password = String(new FormData(form).get('password') ?? '');
+    this.loginBusy.set(true);
+    this.loginError.set('');
+    try {
+      await this.auth.login(password);
+      await this.reload();
+    } catch (err) {
+      const e = ApiError.from(err);
+      this.loginError.set(
+        e.status === 0 ? NETWORK_ERROR_MESSAGE : e.status === 401 ? 'Falsches Passwort.' : e.message,
+      );
+      form.reset();
+      (form.elements.namedItem('password') as HTMLInputElement | null)?.focus();
+    } finally {
+      this.loginBusy.set(false);
+    }
   }
 
   async reload(): Promise<void> {

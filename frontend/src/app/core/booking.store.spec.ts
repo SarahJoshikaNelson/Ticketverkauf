@@ -72,18 +72,130 @@ describe('BookingStore', () => {
     const placing = booking.placeOrder();
     const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/orders'));
     expect(post.request.headers.has('Idempotency-Key')).toBe(true);
-    expect(post.request.body).toMatchObject({ type: 'seated', qty: 2, printed: true, seats: [{ hall: 0, table: 4, seat: 1 }, { hall: 0, table: 4, seat: 2 }] });
-    post.flush({ code: 'SEAT_TAKEN', message: 'x', seats: [{ hall: 0, table: 4, seat: 1 }] }, { status: 409, statusText: 'Conflict' });
+    expect(post.request.body).toMatchObject({
+      type: 'seated',
+      qty: 2,
+      printed: true,
+      seats: [
+        { hall: 0, table: 4, seat: 1 },
+        { hall: 0, table: 4, seat: 2 },
+      ],
+    });
+    post.flush(
+      { code: 'SEAT_TAKEN', message: 'x', seats: [{ hall: 0, table: 4, seat: 1 }] },
+      { status: 409, statusText: 'Conflict' },
+    );
 
+    // Right away, before the plan has reloaded: back at the plan, seat dropped and shown as taken.
     await new Promise((resolve) => setTimeout(resolve));
+    expect(booking.step()).toBe(1);
+    expect(booking.draft().seats).toEqual([{ hall: 0, table: 4, seat: 2 }]);
+    expect(inventory.isOccupied({ hall: 0, table: 4, seat: 1 })).toBe(true);
+    expect(booking.conflict()).toBe(
+      'Oh, jemand war gerade eine Sekunde schneller! Festsaal · Tisch 4 · Platz 1 wurde soeben vergeben – bitte wähle einen anderen freien Platz aus.',
+    );
+
     const taken = inventoryFor(seedOrders());
     taken.occupiedSeats.push({ hall: 0, table: 4, seat: 1 });
     http.expectOne((r) => r.url.endsWith('/inventory')).flush(taken);
     await placing;
+    expect(booking.draft().seats).toEqual([{ hall: 0, table: 4, seat: 2 }]);
+
+    // Picking another seat clears the hint.
+    booking.toggleSeat(4, 3);
+    expect(booking.conflict()).toBeNull();
+  });
+
+  it('names every lost seat and switches to their hall', async () => {
+    booking.setType('seated');
+    booking.setHall(2);
+    booking.toggleSeat(3, 5);
+    booking.toggleSeat(3, 6);
+    booking.setHall(0);
+    booking.chooseGuest();
+    booking.submitContact('Sitzgast', 'sitz@example.invalid', true);
+    booking.setPrinted(false);
+
+    const placing = booking.placeOrder();
+    http
+      .expectOne((r) => r.url.endsWith('/orders'))
+      .flush(
+        {
+          code: 'SEAT_TAKEN',
+          message: 'x',
+          seats: [
+            { hall: 2, table: 3, seat: 5 },
+            { hall: 2, table: 3, seat: 6 },
+          ],
+        },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await new Promise((resolve) => setTimeout(resolve));
+    http.expectOne((r) => r.url.endsWith('/inventory')).flush(inventoryFor(seedOrders()));
+    await placing;
+
+    expect(booking.draft().seats).toEqual([]);
+    expect(booking.draft().hall).toBe(2);
+    expect(booking.conflict()).toBe(
+      'Oh, jemand war gerade eine Sekunde schneller! Gartensaal · Tisch 3 · Platz 5 und Gartensaal · Tisch 3 · Platz 6 wurden soeben vergeben – bitte wähle andere freie Plätze aus.',
+    );
+  });
+
+  it('resends an identical booking with the same idempotency key, a changed one with a new key', async () => {
+    booking.setType('seated');
+    booking.toggleSeat(4, 3);
+    booking.chooseGuest();
+    booking.submitContact('Retry', 'retry@example.invalid', true);
+    booking.setPrinted(false);
+
+    let placing = booking.placeOrder();
+    const first = http.expectOne((r) => r.url.endsWith('/orders'));
+    first.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' }); // response lost
+    await placing;
+
+    placing = booking.placeOrder();
+    const second = http.expectOne((r) => r.url.endsWith('/orders'));
+    const key = first.request.headers.get('Idempotency-Key');
+    expect(key).toBeTruthy();
+    expect(second.request.headers.get('Idempotency-Key')).toBe(key);
+    second.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+    await placing;
+
+    // Back to step 2 to fix a typo: a different request, so a different key.
+    booking.submitContact('Retry Neu', 'retry@example.invalid', true);
+    placing = booking.placeOrder();
+    const third = http.expectOne((r) => r.url.endsWith('/orders'));
+    expect(third.request.headers.get('Idempotency-Key')).not.toBe(key);
+    third.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+    await placing;
+  });
+
+  it('caps the quantity and explains when the last standard tickets went to someone else', async () => {
+    booking.setType('standing');
+    booking.changeQty(3);
+    booking.chooseGuest();
+    booking.submitContact('Steher', 'steher@example.invalid', true);
+    booking.setPrinted(false);
+    expect(booking.quantity()).toBe(4);
+
+    const placing = booking.placeOrder();
+    http
+      .expectOne((r) => r.url.endsWith('/orders'))
+      .flush(
+        { code: 'STANDING_UNAVAILABLE', message: 'x' },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await new Promise((resolve) => setTimeout(resolve));
+    const left = inventoryFor(seedOrders());
+    left.standingReserved = left.standingCapacity - 2;
+    http.expectOne((r) => r.url.endsWith('/inventory')).flush(left);
+    await placing;
 
     expect(booking.step()).toBe(1);
-    expect(booking.draft().seats).toEqual([{ hall: 0, table: 4, seat: 2 }]);
-    expect(toast.message()).toBe('Ein Platz ist inzwischen belegt. Bitte prüfe deine Auswahl.');
+    expect(booking.draft().qty).toBe(2);
+    expect(booking.conflict()).toBe(
+      'Oh, da war gerade jemand schneller! Es sind nur noch 2 Standard-Tickets verfügbar – bitte passe deine Anzahl an.',
+    );
   });
 
   it('asks for the printed-ticket option before ordering', async () => {
@@ -95,5 +207,114 @@ describe('BookingStore', () => {
     booking.setPrinted(false);
     expect(booking.printFee()).toBe(0);
     expect(booking.total()).toBe(35);
+  });
+
+  describe('seat hold on "Weiter"', () => {
+    const holdUrl = (r: { url: string }) => r.url.endsWith('/seats/hold');
+    const releaseUrl = (r: { url: string }) => r.url.endsWith('/seats/release');
+
+    function chooseSeats(): void {
+      booking.setType('seated');
+      booking.toggleSeat(4, 3);
+      booking.toggleSeat(4, 4);
+    }
+
+    afterEach(() => vi.useRealTimers());
+
+    it('holds the seats for 10 minutes, counts down and returns to the plan when time is up', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.parse('2026-12-14T19:00:00Z'));
+      chooseSeats();
+      const going = booking.next();
+      const req = http.expectOne(holdUrl);
+      expect(req.request.body).toEqual({
+        clientToken: sessionStorage.getItem('ball-client-token'),
+        seats: [
+          { hall: 0, table: 4, seat: 3 },
+          { hall: 0, table: 4, seat: 4 },
+        ],
+      });
+      expect(booking.busy()).toBe(true);
+      const until = Date.now() + 10 * 60_000;
+      req.flush({ seats: req.request.body.seats, holdExpiresAt: new Date(until).toISOString() });
+      await going;
+
+      expect(booking.step()).toBe(2);
+      expect(booking.holdLabel()).toBe('10:00');
+      booking.tick(until - 61_000);
+      expect(booking.holdLabel()).toBe('01:01');
+
+      booking.tick(until);
+      expect(booking.step()).toBe(1);
+      expect(booking.holdUntil()).toBeNull();
+      expect(booking.conflict()).toContain('Platzreservierung ist abgelaufen');
+      http.expectOne(releaseUrl).flush(null, { status: 204, statusText: 'No Content' });
+      http.expectOne((r) => r.url.endsWith('/inventory')).flush(inventoryFor(seedOrders()));
+      // The guest keeps the selection and can simply try "Weiter" again.
+      expect(booking.draft().seats.length).toBe(2);
+    });
+
+    it('stays at the plan when someone else reserved a seat first, and reloads it', async () => {
+      chooseSeats();
+      const going = booking.next();
+      http
+        .expectOne(holdUrl)
+        .flush(
+          { code: 'SEAT_TAKEN', message: 'x', seats: [{ hall: 0, table: 4, seat: 4 }] },
+          { status: 409, statusText: 'Conflict' },
+        );
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(booking.step()).toBe(1);
+      expect(booking.draft().seats).toEqual([{ hall: 0, table: 4, seat: 3 }]);
+      expect(inventory.isOccupied({ hall: 0, table: 4, seat: 4 })).toBe(true);
+      expect(booking.conflict()).toBe(
+        'Mindestens ein ausgewählter Platz wurde gerade von jemand anderem reserviert. Bitte wähle einen anderen freien Platz aus.',
+      );
+      const taken = inventoryFor(seedOrders());
+      taken.occupiedSeats.push({ hall: 0, table: 4, seat: 4 });
+      http.expectOne((r) => r.url.endsWith('/inventory')).flush(taken);
+      await going;
+      expect(booking.holdUntil()).toBeNull();
+    });
+
+    it('gives the seats back when the guest returns to the plan', async () => {
+      chooseSeats();
+      const going = booking.next();
+      http
+        .expectOne(holdUrl)
+        .flush({ seats: [], holdExpiresAt: new Date(Date.now() + 600_000).toISOString() });
+      await going;
+      booking.back();
+      expect(booking.step()).toBe(1);
+      expect(booking.holdUntil()).toBeNull();
+      expect(http.expectOne(releaseUrl).request.body).toEqual({
+        clientToken: sessionStorage.getItem('ball-client-token'),
+      });
+    });
+
+    it('sends the session token with the order and the seat plan request', async () => {
+      chooseSeats();
+      const going = booking.next();
+      http
+        .expectOne(holdUrl)
+        .flush({ seats: [], holdExpiresAt: new Date(Date.now() + 600_000).toISOString() });
+      await going;
+      booking.chooseGuest();
+      booking.submitContact('Sitzgast', 'sitz@example.invalid', true);
+      booking.setPrinted(false);
+
+      void booking.placeOrder();
+      const post = http.expectOne((r) => r.url.endsWith('/orders'));
+      const token = sessionStorage.getItem('ball-client-token');
+      expect(token).toMatch(/^[0-9a-f-]{36}$/);
+      expect(post.request.body.clientToken).toBe(token);
+      post.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+      await new Promise((resolve) => setTimeout(resolve));
+
+      void inventory.load();
+      expect(
+        http.expectOne((r) => r.url.endsWith('/inventory')).request.headers.get('Client-Token'),
+      ).toBe(token);
+    });
   });
 });

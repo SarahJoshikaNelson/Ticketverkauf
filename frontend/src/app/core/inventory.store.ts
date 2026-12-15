@@ -38,6 +38,13 @@ export class InventoryStore {
     return Math.max(0, capacity - reserved);
   }
 
+  /** Marks seats as taken right away (e.g. from a 409 SEAT_TAKEN) until the next load. */
+  markOccupied(seats: Seat[]): void {
+    const fresh = seats.filter((s) => !this.isOccupied(s));
+    if (fresh.length)
+      this.data.update((d) => (d ? { ...d, occupiedSeats: [...d.occupiedSeats, ...fresh] } : d));
+  }
+
   isOccupied(seat: Seat): boolean {
     return this.occupied().has(seatKey(seat));
   }

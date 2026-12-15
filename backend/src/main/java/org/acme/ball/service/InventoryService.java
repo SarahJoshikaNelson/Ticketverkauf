@@ -35,12 +35,12 @@ public class InventoryService {
     }
 
     @Transactional
-    public InventoryDto inventory() {
+    public InventoryDto inventory(String clientToken) {
         TicketCategory standing = category(TicketType.STANDING);
         TicketCategory seated = category(TicketType.SEATED);
         return new InventoryDto(tables.hallNames(), new InventoryDto.Prices(standing.price, seated.price),
             standing.quota, tables.maxTableNumber(), seatRepository.maxSeatNumber(), config.maxPerOrder(),
-            orders.activeQuantity(TicketType.STANDING), seats.occupied(Instant.now()), config.printedTicketFee());
+            orders.activeQuantity(TicketType.STANDING), seats.occupied(Instant.now(), clientToken), config.printedTicketFee());
     }
 
     private TicketCategory category(TicketType type) {

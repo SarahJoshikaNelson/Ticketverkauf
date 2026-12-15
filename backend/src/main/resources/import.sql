@@ -3,7 +3,7 @@
 -- Seed rows use ids below 1000; identity columns are restarted at 1000 at the end of the script.
 
 -- Ticket categories: a standard ticket (admission without a seat) and the seat upgrade
-INSERT INTO ticket_category (id, type, name, price, quota) VALUES (1, 'STANDING', 'Standard-Ticket', 35.00, 600);
+INSERT INTO ticket_category (id, type, name, price, quota) VALUES (1, 'STANDING', 'Standard-Ticket', 35.00, 1104);
 INSERT INTO ticket_category (id, type, name, price, quota) VALUES (2, 'SEATED', 'Sitzplatz-Ticket', 45.00, 96);
 
 -- Halls with 4 tables of 8 seats each (96 seats)
@@ -122,9 +122,13 @@ INSERT INTO seat (id, table_id, seat_number, status, reserved_until, held_by_ord
 INSERT INTO seat (id, table_id, seat_number, status, reserved_until, held_by_order_id, version) VALUES (95, 12, 7, 'FREE', NULL, NULL, 0);
 INSERT INTO seat (id, table_id, seat_number, status, reserved_until, held_by_order_id, version) VALUES (96, 12, 8, 'FREE', NULL, NULL, 0);
 
+-- Ticket numbers CARS-0001… are issued from this counter when an order is paid
+INSERT INTO ticket_counter (id, next_number) VALUES (1, 1);
+
 -- Generated ids start above the seed rows
 ALTER TABLE ticket_category ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE ball_table ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE seat ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE app_user ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE ticket_order ALTER COLUMN id RESTART WITH 1000;
+ALTER TABLE ticket ALTER COLUMN id RESTART WITH 1000;

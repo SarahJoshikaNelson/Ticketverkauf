@@ -14,19 +14,65 @@ const viennaDateTime = new Intl.DateTimeFormat('de-AT', {
 
 export const money = (value: number): string => euro.format(value);
 
+/** Ticket counts with a dot as thousands separator (`1200` → `1.200`); de-AT would use a narrow space. */
+const counter = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
+export const count = (value: number): string => counter.format(value);
+
 /** `2026-12-14T20:15:00+01:00` → `14.12.2026, 20:15` (Vienna time). */
 export const dateTime = (iso: string): string => viennaDateTime.format(new Date(iso));
 
-export const paymentMethodText: Record<PaymentMethod, string> = { transfer: 'Überweisung', cash: 'Bar' };
+const viennaDate = new Intl.DateTimeFormat('de-AT', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  timeZone: 'Europe/Vienna',
+});
+const viennaClock = new Intl.DateTimeFormat('de-AT', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Europe/Vienna',
+});
 
-export const shortDate = (isoDay: string): string => dayMonth.format(new Date(isoDay + 'T12:00:00'));
+/** `2026-12-22T23:59:59+01:00` → `22.12.2026` (Vienna date). */
+export const dateOnly = (iso: string | number | Date): string => viennaDate.format(new Date(iso));
+
+/** `2027-01-10T18:00:00+01:00` → `10.01.2027 um 18:00 Uhr`. */
+export const dateAtTime = (iso: string): string =>
+  `${viennaDate.format(new Date(iso))} um ${viennaClock.format(new Date(iso))} Uhr`;
+
+/** The Vienna calendar date `days` after `from` (as the backend computes the payment due date). */
+export function viennaDatePlusDays(from: number, days: number): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      timeZone: 'Europe/Vienna',
+    })
+      .formatToParts(new Date(from))
+      .map((p) => [p.type, p.value]),
+  );
+  const d = new Date(
+    Date.UTC(Number(parts['year']), Number(parts['month']) - 1, Number(parts['day']) + days, 12),
+  );
+  return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${d.getUTCFullYear()}`;
+}
+
+export const paymentMethodText: Record<PaymentMethod, string> = {
+  transfer: 'Überweisung',
+  cash: 'Bar',
+};
+
+export const shortDate = (isoDay: string): string =>
+  dayMonth.format(new Date(isoDay + 'T12:00:00'));
 
 export const seatLabel = (seat: Seat, halls: string[]): string =>
   `${halls[seat.hall]} · Tisch ${seat.table} · Platz ${seat.seat}`;
 
 export const seatKey = (s: Seat): string => `${s.hall}-${s.table}-${s.seat}`;
 
-export const typeLabel = (type: TicketType): string => (type === 'seated' ? 'Sitzplatz-Ticket' : 'Standard-Ticket');
+export const typeLabel = (type: TicketType): string =>
+  type === 'seated' ? 'Sitzplatz-Ticket' : 'Standard-Ticket';
 
 export const statusText: Record<OrderStatus, string> = {
   email: 'E-Mail unbestätigt',
@@ -51,10 +97,14 @@ export function adminStats(orders: Order[]) {
 }
 
 /**
- * Status filter plus case-insensitive search over id, name and e-mail; newest first. Paid orders are
+ * Status filter plus case-insensitive search over id, name, e-mail and ticket numbers; newest first. Paid orders are
  * sorted by payment date (newest first), all others by order date.
  */
-export function filterOrders(orders: Order[], search: string, filter: OrderStatus | 'all'): Order[] {
+export function filterOrders(
+  orders: Order[],
+  search: string,
+  filter: OrderStatus | 'all',
+): Order[] {
   const term = search.toLocaleLowerCase('de-AT');
   const time = (o: Order) => Date.parse(filter === 'paid' && o.paidAt ? o.paidAt : o.created);
   return orders
@@ -62,7 +112,10 @@ export function filterOrders(orders: Order[], search: string, filter: OrderStatu
     .filter(
       ({ o }) =>
         (filter === 'all' || o.status === filter) &&
-        (!term || `${o.id} ${o.name} ${o.email}`.toLocaleLowerCase('de-AT').includes(term)),
+        (!term ||
+          `${o.id} ${o.name} ${o.email} ${(o.tickets ?? []).map((t) => t.ticketNumber).join(' ')}`
+            .toLocaleLowerCase('de-AT')
+            .includes(term)),
     )
     .sort((a, b) => time(b.o) - time(a.o) || b.i - a.i)
     .map(({ o }) => o);
@@ -83,7 +136,11 @@ export interface TicketCounts {
 }
 
 /** Sold / reserved / free tickets of one type (or all, with `type` null). */
-export function ticketCounts(orders: Order[], type: TicketType | null, capacity: number): TicketCounts {
+export function ticketCounts(
+  orders: Order[],
+  type: TicketType | null,
+  capacity: number,
+): TicketCounts {
   const own = orders.filter((o) => o.status !== 'cancelled' && (type === null || o.type === type));
   const qty = (status: OrderStatus) => countTickets(own.filter((o) => o.status === status));
   const paid = qty('paid');
@@ -110,8 +167,21 @@ export function csvCell(value: unknown): string {
 export function ordersCsv(orders: Order[], halls: string[]): string {
   const rows: unknown[][] = [
     [
-      'Buchungsnummer', 'Name', 'E-Mail', 'Zugang', 'Ticketart', 'Anzahl', 'Gedruckte Ballkarten',
-      'Druckaufpreis EUR', 'Betrag EUR', 'Status', 'Plätze', 'Bestellt', 'Bezahlt am', 'Zahlungsart',
+      'Buchungsnummer',
+      'Name',
+      'E-Mail',
+      'Zugang',
+      'Ticketart',
+      'Anzahl',
+      'Gedruckte Ballkarten',
+      'Druckaufpreis EUR',
+      'Betrag EUR',
+      'Status',
+      'Plätze',
+      'Bestellt',
+      'Bezahlt am',
+      'Zahlungsart',
+      'Ticket-Nummern',
     ],
     ...orders.map((o) => [
       o.id,
@@ -128,6 +198,7 @@ export function ordersCsv(orders: Order[], halls: string[]): string {
       o.created,
       o.paidAt ?? '',
       o.paymentMethod ? paymentMethodText[o.paymentMethod] : '',
+      (o.tickets ?? []).map((t) => t.ticketNumber).join(' | '),
     ]),
   ];
   return '﻿' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n');

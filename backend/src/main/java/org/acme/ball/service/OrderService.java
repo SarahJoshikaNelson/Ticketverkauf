@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.acme.ball.config.BallConfig;
@@ -21,6 +22,7 @@ import org.acme.ball.entity.BookingMode;
 import org.acme.ball.entity.OrderStatus;
 import org.acme.ball.entity.PaymentMethod;
 import org.acme.ball.entity.Seat;
+import org.acme.ball.entity.Ticket;
 import org.acme.ball.entity.TicketCategory;
 import org.acme.ball.entity.TicketOrder;
 import org.acme.ball.entity.TicketType;
@@ -47,10 +49,11 @@ public class OrderService {
     private final TicketService tickets;
     private final QrCodeService qr;
     private final BallConfig config;
+    private final PresaleService presale;
 
     public OrderService(TicketOrderRepository orders, TicketCategoryRepository categories, SeatService seats,
                         AuthService auth, MailService mail, MailDeliveryService delivery, PaymentService payment, TicketService tickets,
-                        QrCodeService qr, BallConfig config) {
+                        QrCodeService qr, BallConfig config, PresaleService presale) {
         this.orders = orders;
         this.categories = categories;
         this.seats = seats;
@@ -61,6 +64,7 @@ public class OrderService {
         this.tickets = tickets;
         this.qr = qr;
         this.config = config;
+        this.presale = presale;
     }
 
     // ---- public orders ------------------------------------------------------------------------
@@ -91,6 +95,7 @@ public class OrderService {
 
     /** Cancels an order whose confirmation mail could not be sent; a retry may reuse its key. */
     void discardUndelivered(String code) {
+        seats.lockSeatPlan();
         orders.findByCode(code).ifPresent(order -> {
             order.status = OrderStatus.CANCELLED;
             order.idempotencyKey = null;
@@ -107,6 +112,7 @@ public class OrderService {
                 return new Placed(toDto(existing.get()), null, null);
             }
         }
+        presale.requireOpen(Instant.now());
         if (req == null || req.mode() == null || req.type() == null) {
             throw ApiException.badRequest("INVALID_ORDER", "Ticketart und Zugang sind erforderlich.");
         }
@@ -130,6 +136,8 @@ public class OrderService {
                 : ApiException.badRequest("INVALID_SEATS", "Bitte wähle 1 bis %d gültige Sitzplätze.".formatted(max));
         }
 
+        // Lock order (see SeatService): the category row first. For seated orders this is the seat
+        // plan lock, so the seat checks below run strictly one booking at a time.
         TicketCategory category = categories.findByTypeForUpdate(req.type())
             .orElseThrow(() -> new IllegalStateException("Missing ticket category " + req.type()));
         // A concurrent retry may have committed while we waited for the lock.
@@ -149,8 +157,11 @@ public class OrderService {
             }
         } else {
             seats.releaseExpired(now);
+            // Row-locked in ascending seat id, whatever order the guest picked them in; checked
+            // only after the locks are held.
             locked = seats.lockRequested(req.seats());
-            List<SeatDto> taken = seats.unavailable(locked, now);
+            // The session's own holds count as free: the hold becomes this order's reservation.
+            List<SeatDto> taken = seats.unavailable(locked, req.clientToken(), now);
             if (!taken.isEmpty()) {
                 throw new ApiException(409, "SEAT_TAKEN",
                     "Ein Platz ist inzwischen belegt. Bitte prüfe deine Auswahl.", taken);
@@ -199,6 +210,7 @@ public class OrderService {
     @Transactional(dontRollbackOn = ApiException.class)
     public OrderDto verify(String code) {
         delivery.requireReady();
+        seats.lockSeatPlan(); // lock order: seat plan → order → seats (see SeatService)
         TicketOrder order = lock(code);
         // Expire overdue holds now rather than on the next scheduler run; this change is kept (and
         // committed) even though the request then fails with RESERVATION_EXPIRED.
@@ -225,7 +237,9 @@ public class OrderService {
 
     @Transactional
     public List<OrderDto> allOrders() {
-        return orders.findAllWithSeats().stream().map(this::toDto).toList();
+        List<TicketOrder> all = orders.findAllWithSeats();
+        Map<Long, List<Ticket>> issued = tickets.issuedByOrder(all.stream().map(o -> o.id).toList());
+        return all.stream().map(o -> toDto(o, issued.getOrDefault(o.id, List.of()))).toList();
     }
 
     /**
@@ -246,13 +260,42 @@ public class OrderService {
         order.status = OrderStatus.PAID;
         order.paidAt = Instant.now();
         order.paymentMethod = method == null ? PaymentMethod.TRANSFER : method;
+        tickets.issue(order);
         mail.sendTickets(order);
         return toDto(order);
+    }
+
+    /**
+     * Cancels every order that is still unpaid (status EMAIL or PAYMENT) after its payment deadline
+     * and frees its seats. Lock order: seat plan, then each order (status re-checked under the lock,
+     * so a payment recorded at the same moment wins).
+     *
+     * @return the booking numbers that were cancelled
+     */
+    @Transactional
+    public List<String> cancelOverdue(Instant now) {
+        seats.lockSeatPlan();
+        Instant reservedBefore = now.minus(Duration.ofDays(payment.deadlineDays()));
+        List<String> cancelled = new java.util.ArrayList<>();
+        for (String code : orders.findUnpaidCodesReservedBefore(reservedBefore)) {
+            TicketOrder order = lock(code);
+            boolean unpaid = order.status == OrderStatus.EMAIL || order.status == OrderStatus.PAYMENT;
+            if (unpaid && now.isAfter(payment.dueAt(order))) {
+                order.status = OrderStatus.CANCELLED;
+                seats.release(order);
+                cancelled.add(code);
+            }
+        }
+        if (!cancelled.isEmpty()) {
+            Log.infof("Zahlungsfrist abgelaufen, storniert: %s", cancelled);
+        }
+        return cancelled;
     }
 
     /** Cancels an order and releases its seats/tickets. Idempotent. */
     @Transactional
     public OrderDto cancel(String code) {
+        seats.lockSeatPlan(); // lock order: seat plan → order → seats (see SeatService)
         TicketOrder order = lock(code);
         if (order.status != OrderStatus.CANCELLED) {
             order.status = OrderStatus.CANCELLED;
@@ -261,12 +304,15 @@ public class OrderService {
         return toDto(order);
     }
 
-    /** QR code PNG of one ticket of a paid order. */
+    /** QR code PNG (the ticket's random token) of one ticket of a paid order, by ticket number. */
     @Transactional
-    public byte[] ticketQr(String code, String ticketId) {
+    public byte[] ticketQr(String code, String ticketNumber) {
         TicketOrder order = findPublic(code);
-        return tickets.find(order, ticketId)
-            .map(t -> qr.png(TicketService.qrPayload(t.id())))
+        if (order.status != OrderStatus.PAID) {
+            throw ApiException.notFound("Ticket nicht gefunden.");
+        }
+        return tickets.findInOrder(order, ticketNumber)
+            .map(t -> qr.png(TicketService.qrPayload(t)))
             .orElseThrow(() -> ApiException.notFound("Ticket nicht gefunden."));
     }
 
@@ -283,10 +329,15 @@ public class OrderService {
     // ---- helpers -------------------------------------------------------------------------------
 
     public OrderDto toDto(TicketOrder o) {
+        return toDto(o, tickets.issued(o));
+    }
+
+    private OrderDto toDto(TicketOrder o, List<Ticket> issued) {
         return new OrderDto(o.code, o.name, o.email, o.mode, o.type(), o.qty,
             o.seats.stream().map(SeatService::toDto).toList(), o.printed, o.printFee, o.amount, o.status,
             Timestamps.format(o.createdAt), o.paidAt == null ? null : Timestamps.format(o.paidAt), o.paymentMethod,
-            payment.details(o), tickets.tickets(o));
+            payment.details(o), TicketService.toDtos(issued),
+            o.status == OrderStatus.EMAIL || o.status == OrderStatus.PAYMENT ? Timestamps.format(payment.dueAt(o)) : null);
     }
 
     private TicketOrder find(String code) {

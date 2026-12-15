@@ -10,7 +10,7 @@ import org.acme.ball.dto.OrderDto;
 import org.acme.ball.entity.PaymentMethod;
 import org.acme.ball.service.OrderService;
 
-/** Finance team endpoints. Unprotected, like the prototype's open admin demo. Add auth before go-live. */
+/** Finance team endpoints. Require an admin token (see {@link AdminAuthFilter}). */
 @Path("/api/admin/orders")
 public class AdminResource {
 

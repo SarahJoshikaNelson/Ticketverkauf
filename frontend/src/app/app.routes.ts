@@ -1,5 +1,6 @@
 import { inject } from '@angular/core';
 import { ActivatedRouteSnapshot, ResolveFn, Routes } from '@angular/router';
+import { AdminAuthService } from './core/admin-auth.service';
 import { AdminStore } from './core/admin.store';
 import { ApiError, ApiService } from './core/api.service';
 import { InventoryStore } from './core/inventory.store';
@@ -21,10 +22,16 @@ const inventory: ResolveFn<boolean> = () => inject(InventoryStore).load();
 
 const accountOrders: ResolveFn<Order[] | null> = () => {
   const ids = inject(SessionService).orderIds();
-  return inject(ApiService).orders(ids).catch(() => null);
+  return inject(ApiService)
+    .orders(ids)
+    .catch(() => null);
 };
 
-const adminOrders: ResolveFn<boolean> = () => inject(AdminStore).load();
+// Without a login the admin page shows the password form and loads nothing.
+const adminOrders: ResolveFn<boolean> = () => {
+  const store = inject(AdminStore);
+  return inject(AdminAuthService).authenticated() ? store.load() : false;
+};
 
 // `#order/<id>?confirm=1` is the confirmation link from the first e-mail: it confirms the
 // reservation (which sends the invoice mail) and then shows the order. If it was already confirmed
@@ -67,12 +74,21 @@ const login: ResolveFn<LoginResult> = (route: ActivatedRouteSnapshot) => {
     });
 };
 
-const home = { component: HomePage, title: '5 Jahre auf der Überholspur · HTL Leonding', resolve: { inventory } };
+const home = {
+  component: HomePage,
+  title: '5 Jahre auf der Überholspur · HTL Leonding',
+  resolve: { inventory },
+};
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', ...home },
   { path: 'home', ...home },
-  { path: 'tickets', component: BookingPage, title: 'Tickets & Sitzplätze · HTL Leonding', resolve: { inventory } },
+  {
+    path: 'tickets',
+    component: BookingPage,
+    title: 'Tickets & Sitzplätze · HTL Leonding',
+    resolve: { inventory },
+  },
   { path: 'gallery', component: GalleryPage, title: 'Rückblick · HTL Leonding' },
   {
     path: 'account',
@@ -86,7 +102,12 @@ export const routes: Routes = [
     title: 'Finanzdashboard · HTL Leonding',
     resolve: { inventory, loaded: adminOrders },
   },
-  { path: 'login/:id', component: LoginPage, title: 'Anmeldung · HTL Leonding', resolve: { result: login } },
+  {
+    path: 'login/:id',
+    component: LoginPage,
+    title: 'Anmeldung · HTL Leonding',
+    resolve: { result: login },
+  },
   {
     path: 'order/:id',
     component: OrderPage,

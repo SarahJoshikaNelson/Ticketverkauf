@@ -35,16 +35,26 @@ public class SeatRepository implements PanacheRepository<Seat> {
         return find("id in ?1", Sort.by("id"), ids).withLock(LockModeType.PESSIMISTIC_WRITE).list();
     }
 
-    /** Seats that are booked or held by a reservation that has not expired yet, with their tables. */
-    public List<Seat> findOccupied(Instant now) {
+    /**
+     * Seats that are booked, reserved (not expired) or held by another browser session (hold not
+     * expired), with their tables. The caller's own holds ({@code clientToken}) are not included.
+     */
+    public List<Seat> findOccupied(Instant now, String clientToken) {
         return getEntityManager().createQuery("""
                 select s from Seat s join fetch s.table t
                 where s.status = :booked or (s.status = :reserved and s.reservedUntil > :now)
+                   or (s.holdToken is not null and s.holdExpiresAt > :now and s.holdToken <> :client)
                 order by t.hallIndex, t.tableNumber, s.seatNumber""", Seat.class)
             .setParameter("booked", SeatStatus.BOOKED)
             .setParameter("reserved", SeatStatus.RESERVED)
             .setParameter("now", now)
+            .setParameter("client", clientToken == null ? "" : clientToken)
             .getResultList();
+    }
+
+    /** Seats held by a browser session, row-locked in id order. */
+    public List<Seat> lockHeldBy(String clientToken) {
+        return find("holdToken", Sort.by("id"), clientToken).withLock(LockModeType.PESSIMISTIC_WRITE).list();
     }
 
     public List<Seat> findExpiredReservations(Instant now) {

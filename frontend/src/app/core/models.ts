@@ -31,15 +31,35 @@ export interface Order {
   paymentMethod?: PaymentMethod;
   /** Bank-transfer details; present once the e-mail is confirmed (status `payment` or `paid`). */
   payment?: Payment;
+  /** End of the payment deadline (ISO) while the order is unpaid (status `email`/`payment`). */
+  paymentDueAt?: string;
   /** Admission tickets; present once the payment is recorded (status `paid`). */
   tickets?: Ticket[];
 }
 
-/** One admission ticket. Its QR code (PNG) is served at `orders/<order>/tickets/<id>/qr`. */
+/**
+ * One admission ticket, issued when the order is paid. Its QR code (PNG) is served at
+ * `orders/<order>/tickets/<ticketNumber>/qr` and contains only a random token, never the number.
+ */
 export interface Ticket {
-  id: string;
+  /** Readable consecutive number (`CARS-0001`…), also on the printed ball card. */
+  ticketNumber: string;
+  category: TicketType;
   seat?: Seat;
   seatLabel?: string;
+  /** A printed ball card belongs to this ticket (same identity, one admission). */
+  printedTicket: boolean;
+}
+
+export type PresaleStatus = 'NOT_STARTED' | 'ACTIVE' | 'ENDED';
+
+/** Public settings (`GET config`). Presale times are ISO, absent when not configured. */
+export interface AppConfig {
+  presaleStart?: string;
+  presaleEnd?: string;
+  presaleStatus: PresaleStatus;
+  supportEmail: string;
+  paymentDeadlineDays: number;
 }
 
 export interface Payment {
@@ -100,4 +120,6 @@ export interface CreateOrderRequest {
   seats: Seat[];
   consent: boolean;
   printed: boolean;
+  /** Browser session holding the seats (`POST seats/hold`); its hold becomes the reservation. */
+  clientToken: string;
 }

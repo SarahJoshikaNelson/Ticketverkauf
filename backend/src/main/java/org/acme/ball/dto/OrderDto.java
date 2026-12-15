@@ -13,10 +13,11 @@ import org.acme.ball.entity.TicketType;
  * {@code paidAt}/{@code paymentMethod} are set once an admin recorded the payment.
  * {@code payment} is only present once the e-mail is confirmed (status {@code payment} or {@code paid}),
  * {@code tickets} only once the payment is recorded (status {@code paid}).
+ * {@code paymentDueAt}: end of the payment deadline, while the order is unpaid (status {@code email}/{@code payment}).
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record OrderDto(String id, String name, String email, BookingMode mode, TicketType type, int qty,
                        List<SeatDto> seats, boolean printed, BigDecimal printFee, BigDecimal amount,
                        OrderStatus status, String created, String paidAt, PaymentMethod paymentMethod,
-                       PaymentDto payment, List<TicketDto> tickets) {
+                       PaymentDto payment, List<TicketDto> tickets, String paymentDueAt) {
 }

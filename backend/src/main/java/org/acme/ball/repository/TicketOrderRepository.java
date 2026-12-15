@@ -3,6 +3,7 @@ package org.acme.ball.repository;
 import io.quarkus.hibernate.orm.panache.PanacheRepository;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -46,6 +47,16 @@ public class TicketOrderRepository implements PanacheRepository<TicketOrder> {
                 select distinct o from TicketOrder o join fetch o.category
                 left join fetch o.seats s left join fetch s.table
                 order by o.id""", TicketOrder.class)
+            .getResultList();
+    }
+
+    /** Booking numbers of unpaid, not cancelled orders placed before the given time, oldest first. */
+    public List<String> findUnpaidCodesReservedBefore(Instant before) {
+        return getEntityManager().createQuery("""
+                select o.code from TicketOrder o
+                where o.status in :unpaid and o.createdAt < :before order by o.id""", String.class)
+            .setParameter("unpaid", List.of(OrderStatus.EMAIL, OrderStatus.PAYMENT))
+            .setParameter("before", before)
             .getResultList();
     }
 

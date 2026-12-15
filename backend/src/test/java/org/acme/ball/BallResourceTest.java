@@ -48,8 +48,10 @@ class BallResourceTest {
 
     @BeforeEach
     void reset() {
+        RestAssured.requestSpecification = null;
         given().post("/api/test/reset").then().statusCode(204);
         mailbox.clear();
+        AdminAuth.authenticate();
     }
 
     /** Mails are sent after the commit and asynchronously, so wait briefly for them. */
@@ -119,7 +121,7 @@ class BallResourceTest {
         given().get("/api/admin/orders").then().statusCode(200).body("$", hasSize(0));
         given().get("/api/inventory").then()
             .body("standingReserved", equalTo(0))
-            .body("standingCapacity", equalTo(600))
+            .body("standingCapacity", equalTo(1104))
             .body("occupiedSeats", hasSize(0))
             .body("halls", equalTo(List.of("Festsaal", "Spiegelsaal", "Gartensaal")))
             .body("tablesPerHall", equalTo(4))
@@ -150,7 +152,7 @@ class BallResourceTest {
         assertEquals(1, mails.size());
         Mail confirm = mails.get(0);
         assertEquals("Bitte bestätige deine Ticket-Reservierung – Maturaball HTL Leonding", confirm.getSubject());
-        assertTrue(confirm.getHtml().contains("Ja, Reservierung verbindlich bestätigen"));
+        assertTrue(confirm.getHtml().contains("E-Mail-Adresse bestätigen &amp; Tickets reservieren"));
         assertTrue(confirm.getHtml().contains("2 × Sitzplatz-Ticket"));
         assertTrue(confirm.getHtml().contains("http://localhost:4200/#order/" + id + "?confirm=1"));
         assertTrue(confirm.getText().contains("#order/" + id + "?confirm=1"), "plain-text alternative");
@@ -168,19 +170,60 @@ class BallResourceTest {
         assertEquals(1, invoice.getAttachments().size(), "EPC payment QR code");
 
         given().post("/api/admin/orders/" + id + "/payment").then().statusCode(200)
-            .body("tickets.id", contains(id + "-01", id + "-02"))
+            .body("tickets.ticketNumber", contains("CARS-0001", "CARS-0002"))
+            .body("tickets[0].category", equalTo("seated"))
             .body("tickets[0].seatLabel", equalTo("Festsaal · Tisch 4 · Platz 3"));
         given().post("/api/admin/orders/" + id + "/payment").then().statusCode(200);
         assertEquals(3, mailsTo(email, 3).size(), "marking paid twice sends one ticket mail");
         Mail ticketMail = mailbox.getMailsSentTo(email).get(2);
         assertEquals("Deine Eintrittskarten – Maturaball HTL Leonding", ticketMail.getSubject());
-        assertTrue(ticketMail.getHtml().contains(id + "-02"));
+        assertTrue(ticketMail.getHtml().contains("CARS-0002"));
         assertTrue(ticketMail.getHtml().contains("Sitzplatz-Ticket"));
         assertEquals(2, ticketMail.getAttachments().size(), "one QR code per ticket");
 
-        given().get("/api/orders/" + id + "/tickets/" + id + "-01/qr").then().statusCode(200)
+        given().get("/api/orders/" + id + "/tickets/CARS-0001/qr").then().statusCode(200)
             .contentType("image/png");
-        given().get("/api/orders/" + id + "/tickets/" + id + "-03/qr").then().statusCode(404);
+        given().get("/api/orders/" + id + "/tickets/CARS-0003/qr").then().statusCode(404);
+    }
+
+    // ---- ticket identity ---------------------------------------------------
+
+    private static String paid(Map<String, Object> body) {
+        String id = confirmed(body);
+        given().post("/api/admin/orders/" + id + "/payment").then().statusCode(200);
+        return id;
+    }
+
+    /** What a scanner reads from the ticket's QR code. */
+    private static String scannedToken(String orderId, String ticketNumber) throws Exception {
+        byte[] png = given().get("/api/orders/" + orderId + "/tickets/" + ticketNumber + "/qr").then().statusCode(200)
+            .extract().asByteArray();
+        return decodeQr(png);
+    }
+
+    @Test
+    void ticketsGetConsecutiveNumbersAndUnguessableQrTokens() throws Exception {
+        String first = paid(standing(2, "eins@example.invalid"));
+        String unpaid = confirmed(standing(1, "offen@example.invalid"));
+        given().get("/api/orders/" + unpaid).then().body("tickets", nullValue());
+        String second = paid(seated(List.of(seat(1, 2, 5)), "zwei@example.invalid"));
+
+        given().get("/api/orders/" + first).then()
+            .body("tickets.ticketNumber", contains("CARS-0001", "CARS-0002"))
+            .body("tickets[0].category", equalTo("standing"))
+            .body("tickets[0].printedTicket", equalTo(false));
+        given().get("/api/orders/" + second).then()
+            .body("tickets.ticketNumber", contains("CARS-0003"))
+            .body("tickets[0].seatLabel", equalTo("Spiegelsaal · Tisch 2 · Platz 5"));
+
+        String token = scannedToken(first, "CARS-0001");
+        assertTrue(token.matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}"), token);
+        assertTrue(!token.contains("CARS"), "QR code holds only the random token");
+        org.junit.jupiter.api.Assertions.assertNotEquals(token, scannedToken(first, "CARS-0002"));
+        given().get("/api/orders/" + first).then().body(org.hamcrest.Matchers.not(
+            org.hamcrest.Matchers.containsString(token)));
+        // A ticket of another order is not served under this order.
+        given().get("/api/orders/" + first + "/tickets/CARS-0003/qr").then().statusCode(404);
     }
 
     @Test
@@ -232,7 +275,7 @@ class BallResourceTest {
         String id = order(body).statusCode(201)
             .body("printed", equalTo(true)).body("printFee", euros(3)).body("amount", euros(73))
             .extract().path("id");
-        assertTrue(mailsTo(email, 1).getFirst().getHtml().contains("gedruckte Ballkarte"));
+        assertTrue(mailsTo(email, 1).getFirst().getHtml().contains("Gedruckte Ballkarten"));
 
         given().post("/api/orders/" + id + "/verify").then().statusCode(200)
             .body("payment.amount", euros(73))
@@ -240,7 +283,7 @@ class BallResourceTest {
         String invoice = mailsTo(email, 2).get(1).getHtml();
         assertTrue(invoice.contains("inkl. gedruckter Ballkarten"));
         assertTrue(invoice.contains("bar bei unserem Ticketverkauf"));
-        assertTrue(invoice.contains("nicht mit der normalen Handykamera"));
+        assertTrue(invoice.contains("In der Banking-App scannen (nicht Handykamera)"));
 
         given().queryParam("method", "cash")
             .post("/api/admin/orders/" + id + "/payment").then().statusCode(200)
@@ -365,10 +408,10 @@ class BallResourceTest {
         order(standing(7, "zuviel@example.invalid")).statusCode(400).body("code", equalTo("INVALID_QUANTITY"));
         order(seated(List.of(seat(0, 5, 1)), "ungueltig@example.invalid")).statusCode(400);
         order(seated(List.of(seat(1, 4, 1), seat(1, 4, 1)), "doppelt@example.invalid")).statusCode(400);
-        for (int i = 0; i < 99; i++) {
+        for (int i = 0; i < 183; i++) {
             order(standing(6, "voll" + i + "@example.invalid")).statusCode(201);
         }
-        // 594 reserved: 6 left.
+        // 1098 of 1104 reserved: 6 left.
         order(standing(6, "rest@example.invalid")).statusCode(201);
         order(standing(1, "rest@example.invalid")).statusCode(409).body("code", equalTo("STANDING_UNAVAILABLE"));
     }

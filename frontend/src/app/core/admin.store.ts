@@ -1,4 +1,5 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { AdminAuthService } from './admin-auth.service';
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from './api.service';
 import { adminStats, filterOrders, ordersCsv } from './format';
 import { InventoryStore } from './inventory.store';
@@ -20,6 +21,14 @@ export class AdminStore {
   readonly filter = signal<AdminView>('all');
   readonly orders = signal<Order[]>([]);
   readonly busy = signal(false);
+
+  constructor() {
+    // Logged out (button, 401 or inactivity): forget the customer data held in memory.
+    const auth = inject(AdminAuthService);
+    effect(() => {
+      if (!auth.authenticated()) untracked(() => this.orders.set([]));
+    });
+  }
 
   readonly filtered = computed(() => filterOrders(this.orders(), this.search(), this.filter()));
   readonly stats = computed(() => adminStats(this.orders()));
@@ -56,7 +65,9 @@ export class AdminStore {
   /** Exports the current search/filter result. */
   exportCsv(): void {
     const orders = this.filtered();
-    const blob = new Blob([ordersCsv(orders, this.inventory.halls())], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob([ordersCsv(orders, this.inventory.halls())], {
+      type: 'text/csv;charset=utf-8',
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

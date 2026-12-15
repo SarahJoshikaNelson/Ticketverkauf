@@ -1,5 +1,6 @@
 import { Component, computed, inject } from '@angular/core';
 import { BookingStore } from '../core/booking.store';
+import { ConfigStore } from '../core/config.store';
 import { money } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
@@ -32,6 +33,9 @@ import { MEMORIES } from './memories';
       <div class="checker" aria-hidden="true"></div>
       <section class="section container">
         <div class="section-heading"><div><span class="eyebrow">Deine Eintrittskarte ins Finale</span><h2>Bereit für die <span class="serif">Zielgerade?</span></h2></div><p>Mittendrin auf der Tanzfläche oder mit festem Sitzplatz. Du entscheidest, wie du mit uns feierst.</p></div>
+        @if (config.presaleMessage(); as msg) {
+          <div class="notice presale-notice" role="status"><svg ballIcon="calendar"></svg> {{ msg }}</div>
+        }
         @if (ready()) {
           <div class="tickets-preview">
             @for (type of types; track type) {
@@ -40,12 +44,12 @@ import { MEMORIES } from './memories';
                   <span class="ticket-icon"><svg [ballIcon]="type === 'seated' ? 'seat' : 'ticket'"></svg></span>
                   <h3>{{ type === 'seated' ? 'Sitzplatz-Ticket' : 'Standard-Ticket' }}</h3>
                   <p>{{ type === 'seated' ? 'Dein reservierter Sitzplatz im Palais. Wähle Saal, Tisch und Platz direkt im Saalplan.' : 'Die ganze Nacht in Bewegung. Zugang zum Ball und freie Fahrt auf die Tanzfläche.' }}</p>
-                  <span class="ticket-availability" [class.sold-out]="a.remaining(type) === 0">@if (a.remaining(type) === 0) {Ausverkauft} @else {Noch <b>{{ a.remaining(type) }}</b> {{ a.unitLabel(type, a.remaining(type)) }} verfügbar}</span>
+                  <span class="ticket-availability" [class.sold-out]="a.remaining(type) === 0">@if (a.remaining(type) === 0) {Ausverkauft} @else {Noch <b>{{ a.count(type) }}</b> {{ a.unitLabel(type, a.remaining(type)) }} verfügbar}</span>
                   <span class="badge">{{ type === 'seated' ? 'Inklusive frei wählbarem Sitzplatz' : 'Für alle, die mittendrin sein wollen' }}</span>
                 </div>
                 <div class="ticket-right">
                   <div class="price">{{ money(inventory.prices()[type]) }}<small>pro Person</small></div>
-                  <button class="button" [class.light]="type === 'standing'" (click)="booking.startTicket(type)" [disabled]="a.remaining(type) === 0">{{ a.remaining(type) === 0 ? 'Ausverkauft' : 'Ticket auswählen' }}</button>
+                  <button class="button" [class.light]="type === 'standing'" (click)="booking.startTicket(type)" [disabled]="a.remaining(type) === 0 || !config.open()">{{ !config.open() ? config.closedLabel() : a.remaining(type) === 0 ? 'Ausverkauft' : 'Ticket auswählen' }}</button>
                 </div>
               </article>
             }
@@ -74,6 +78,7 @@ export class HomePage {
   readonly inventory = inject(InventoryStore);
   readonly booking = inject(BookingStore);
   readonly modal = inject(ModalService);
+  readonly config = inject(ConfigStore);
   readonly ready = computed(() => this.inventory.data() !== null);
   readonly a = availabilityView(this.inventory);
   readonly types = ['standing', 'seated'] as const;

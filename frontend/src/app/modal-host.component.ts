@@ -82,6 +82,9 @@ import { StatusBadgeComponent } from './pages/status-badge.component';
                     <dt>Plätze</dt><dd>@for (s of o.seats; track $index) {@if (!$first) {<br>}{{ inventory.seatLabel(s) }}}</dd>
                   }
                   <dt>Zugang</dt><dd>{{ o.mode === 'student' ? 'Schülerkonto' : 'Gast' }}</dd>
+                  @if (o.tickets?.length) {
+                    <dt>Ticket-Nummern</dt><dd>@for (t of o.tickets; track t.ticketNumber) {@if (!$first) {<br>}<strong class="mono">{{ t.ticketNumber }}</strong>@if (t.seatLabel) { · {{ t.seatLabel }}}}</dd>
+                  }
                 </dl>
                 @if (o.status === 'email') {
                   <div class="notice">Die Kundin bzw. der Kunde hat die Reservierung noch nicht per E-Mail-Link bestätigt. Eine unbestätigte Reservierung kann nicht als bezahlt markiert werden.</div>
