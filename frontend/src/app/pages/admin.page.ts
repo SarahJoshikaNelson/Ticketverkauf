@@ -16,6 +16,7 @@ import { Order, OrderStatus } from '../core/models';
 import { FooterComponent } from '../layout/footer.component';
 import { HeaderComponent } from '../layout/header.component';
 import { IconDirective } from '../layout/icon.directive';
+import { FloorPlanComponent, SeatView } from './floor-plan.component';
 import { StatusBadgeComponent } from './status-badge.component';
 
 /** Seat state in the admin plan, from the order that holds the seat. */
@@ -23,13 +24,9 @@ type SeatState = { order: Order; status: OrderStatus };
 
 @Component({
   selector: 'ball-admin-page',
-  imports: [HeaderComponent, FooterComponent, IconDirective, StatusBadgeComponent],
+  imports: [HeaderComponent, FooterComponent, IconDirective, StatusBadgeComponent, FloorPlanComponent],
   host: { style: 'display: contents' },
   styles: `
-    .seat-btn.free:disabled { background: #fff; border-color: #a47880; color: var(--primary); }
-    .seat-btn.s-email { background: #e8edef; border-color: #8a9ca4; color: #3f525a; }
-    .seat-btn.s-payment { background: #fff0c1; border-color: #c9a440; color: #6b4f10; }
-    .seat-btn.s-paid { background: #2b632c; border-color: #2b632c; color: #fff; }
     .seat-legend i.s-email { background: #e8edef; border-color: #8a9ca4; }
     .seat-legend i.s-payment { background: #fff0c1; border-color: #c9a440; }
     .seat-legend i.s-paid { background: #2b632c; border-color: #2b632c; }
@@ -108,15 +105,7 @@ type SeatState = { order: Order; status: OrderStatus };
                   }
                 </div>
                 <div class="hall-plan">
-                  <div class="stage">Tanzfläche / Bühne</div>
-                  <div class="tables">
-                    @for (table of inventory.tables(); track table) {
-                      <div class="table-wrap"><div class="seat-table"><span>Tisch {{ table }}</span>@for (seat of inventory.seatNumbers(); track seat) {
-                        @let st = seatState(table, seat);
-                        <button class="seat-btn" [class]="st ? 's-' + st.status : 'free'" [disabled]="!st" (click)="st && modal.open({ kind: 'admin-order', id: st.order.id })" [attr.title]="seatTitle(table, seat)" [attr.aria-label]="seatTitle(table, seat)">{{ seat }}</button>
-                      }</div></div>
-                    }
-                  </div>
+                  <ball-floor-plan [tables]="inventory.tables(hall())" [seat]="seatView" (pick)="openSeat($event.table, $event.seat)" />
                   <div class="seat-legend"><span><i></i>Frei</span><span><i class="s-email"></i>Reserviert (E-Mail unbestätigt)</span><span><i class="s-payment"></i>Gebucht, Zahlung offen</span><span><i class="s-paid"></i>Bezahlt</span></div>
                 </div>
               </section>
@@ -239,6 +228,16 @@ export class AdminPage {
     return this.seatMap().get(`${this.hall()}-${table}-${seat}`);
   }
 
+  readonly seatView = (table: number, seat: number): SeatView => {
+    const st = this.seatState(table, seat);
+    return { cls: st ? 's-' + st.status : 'free', disabled: !st, pressed: null, label: this.seatTitle(table, seat) };
+  };
+
+  openSeat(table: number, seat: number): void {
+    const st = this.seatState(table, seat);
+    if (st) this.modal.open({ kind: 'admin-order', id: st.order.id });
+  }
+
   seatTitle(table: number, seat: number): string {
     const place = `${this.inventory.halls()[this.hall()]}, Tisch ${table}, Platz ${seat}`;
     const st = this.seatState(table, seat);
@@ -249,7 +248,7 @@ export class AdminPage {
 
   hallFree(hall: number): number {
     const taken = [...this.seatMap().keys()].filter((k) => k.startsWith(`${hall}-`)).length;
-    return this.inventory.seatsPerHall() - taken;
+    return this.inventory.capacity(hall) - taken;
   }
 
   viewCount(view: AdminView): number {

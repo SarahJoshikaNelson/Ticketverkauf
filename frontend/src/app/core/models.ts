@@ -3,11 +3,18 @@ export type OrderStatus = 'email' | 'payment' | 'paid' | 'cancelled';
 export type BookingMode = 'guest' | 'student';
 export type PaymentMethod = 'transfer' | 'cash';
 
-/** `hall` is 0-based, `table` and `seat` are 1-based. */
+/** A seat assigned by the server. `hall` is 0-based, `table` is the venue's table number. */
 export interface Seat {
   hall: number;
   table: number;
   seat: number;
+}
+
+/** A number of seats at one table. Guests choose tables and counts; the server assigns the seats. */
+export interface TableSeats {
+  hall: number;
+  table: number;
+  qty: number;
 }
 
 export interface Order {
@@ -76,12 +83,30 @@ export interface Payment {
   epcQrPayload: string;
 }
 
+/**
+ * A table in a hall plan. `x`/`y` is its centre in seat widths, `rotation` is clockwise in degrees,
+ * `top`…`left` are the seats per side, numbered clockwise from the top-left. Tables that are not
+ * `sellable` (e.g. the teachers' table) cannot be booked.
+ */
+export interface TableLayout {
+  hall: number;
+  number: number;
+  label: string | null;
+  sellable: boolean;
+  x: number;
+  y: number;
+  rotation: number;
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface Inventory {
   halls: string[];
   prices: Record<TicketType, number>;
   standingCapacity: number;
-  tablesPerHall: number;
-  seatsPerTable: number;
+  tables: TableLayout[];
   maxPerOrder: number;
   /** Tickets held by all non-cancelled standing orders, verified or not. */
   standingReserved: number;
@@ -101,7 +126,7 @@ export interface User {
 export interface Draft {
   type: TicketType;
   qty: number;
-  seats: Seat[];
+  tables: TableSeats[];
   hall: number;
   mode: BookingMode;
   name: string;
@@ -117,7 +142,7 @@ export interface CreateOrderRequest {
   mode: BookingMode;
   type: TicketType;
   qty: number;
-  seats: Seat[];
+  tables: TableSeats[];
   consent: boolean;
   printed: boolean;
   /** Browser session holding the seats (`POST seats/hold`); its hold becomes the reservation. */
