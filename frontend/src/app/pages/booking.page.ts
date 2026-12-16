@@ -24,8 +24,8 @@ const POPUP_HEIGHT = 190;
     style: 'display: contents',
     '(document:click)': 'onDocumentClick($event)',
     '(document:keydown.escape)': 'closePopup()',
-    '(window:resize)': 'closePopup()',
-    '(window:scroll)': 'onWindowScroll()',
+    '(window:resize)': 'onViewportChange()',
+    '(window:scroll)': 'onViewportChange()',
   },
   styles: `
     .seat-popup { position: fixed; z-index: 50; width: 248px; box-sizing: border-box; padding: 16px; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 30px rgba(60, 20, 30, 0.18); }
@@ -35,7 +35,22 @@ const POPUP_HEIGHT = 190;
     .seat-popup .quantity { justify-content: space-between; }
     .seat-popup .quantity span { flex: 1; }
     .seat-popup .button { width: 100%; margin-top: 14px; }
+    .mobile-bar,
+    .mobile-bar-space {
+      display: none;
+    }
     @media (max-width: 650px) {
+      /* The plan box spans the full screen width, so tables get as big as possible. */
+      .hall-plan { margin-inline: calc(50% - 50vw); padding-inline: 6px; border-inline: 0; border-radius: 0; }
+      /* Hall pills in one row that scrolls sideways. */
+      .hall-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+      .hall-tabs .pill { flex: 0 0 auto; white-space: nowrap; }
+      /* Selection and "Weiter" always in reach while choosing. */
+      .mobile-bar { display: flex; position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); box-shadow: 0 -6px 20px rgba(60, 20, 30, 0.08); }
+      .mobile-bar div { display: grid; font-size: 0.8rem; color: var(--muted); }
+      .mobile-bar strong { font-size: 1rem; color: var(--ink); }
+      .mobile-bar .button { flex: 0 0 auto; }
+      .mobile-bar-space { display: block; height: 84px; }
       .seat-popup { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; border-radius: 14px 14px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
     }
   `,
@@ -82,7 +97,7 @@ const POPUP_HEIGHT = 190;
                     </div>
                     <p class="hall-availability" role="status">{{ inventory.halls()[d().hall] }}: <strong>{{ inventory.remaining('seated', d().hall) }} von {{ inventory.capacity(d().hall) }} Sitzplätzen</strong> noch verfügbar.</p>
                     <div class="hall-plan">
-                      <ball-floor-plan [tables]="inventory.tables(d().hall)" [table]="tableView" (pickTable)="pickTable($event)" />
+                      <ball-floor-plan [tables]="hallTables()" [table]="tableView" [map]="mobile()" (pickTable)="pickTable($event)" />
                       <div class="seat-legend"><span><i></i>Frei</span><span><i class="selected"></i>Deine Auswahl</span><span><i class="occupied"></i>Belegt</span></div>
                     </div>
                     <p class="note-line"><svg ballIcon="info"></svg> Wähle einen Tisch und die Anzahl der Plätze – bis zu {{ inventory.maxPerOrder() }} pro Buchung, auch an mehreren Tischen. Die Plätze am Tisch werden dir zugeteilt.</p>
@@ -169,6 +184,13 @@ const POPUP_HEIGHT = 190;
         </div>
       </main>
       <!-- Outside the step panel: its animation transform would pin position:fixed to the panel. -->
+      @if (step() === 1) {
+        <div class="mobile-bar-space"></div>
+        <div class="mobile-bar">
+          <div><span>{{ booking.quantity() }} × {{ typeLabel(d().type) }}</span><strong>{{ money(booking.total()) }}</strong></div>
+          <button class="button yellow" (click)="booking.next()" [disabled]="!booking.selectionAvailable() || booking.busy() || !config.open()">{{ !config.open() ? config.closedLabel() : booking.busy() ? 'Wird reserviert …' : 'Weiter' }}</button>
+        </div>
+      }
       @if (popup(); as p) {
         <div class="seat-popup" role="dialog" [attr.aria-label]="'Plätze an Tisch ' + p.table" [style.left.px]="p.x" [style.top.px]="p.y">
           <div class="seat-popup-head"><strong>Tisch {{ p.table }}</strong><span>{{ inventory.halls()[d().hall] }}</span></div>
@@ -206,8 +228,20 @@ export class BookingPage {
     const poll = setInterval(() => {
       if (this.step() === 1 && this.d().type === 'seated' && !this.booking.busy()) void this.booking.refreshPlan();
     }, 15_000);
-    inject(DestroyRef).onDestroy(() => clearInterval(poll));
+    const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => clearInterval(poll));
+    const phone = window.matchMedia('(max-width: 650px)');
+    const onChange = (e: MediaQueryListEvent) => {
+      this.mobile.set(e.matches);
+      this.closePopup();
+    };
+    phone.addEventListener('change', onChange);
+    destroyRef.onDestroy(() => phone.removeEventListener('change', onChange));
   }
+
+  /** Phones: the plan is a map (drag and pinch) and the popup is a sheet at the bottom. */
+  readonly mobile = signal(window.matchMedia('(max-width: 650px)').matches);
+  readonly hallTables = computed(() => this.inventory.tables(this.d().hall));
 
   private readonly picked = signal<{ hall: number; table: number; x: number; y: number } | null>(null);
   /** The open seat popup (screen position on desktop), if its table is in the hall shown. */
@@ -216,7 +250,7 @@ export class BookingPage {
     return p && p.hall === this.d().hall ? p : null;
   });
 
-  /** Opens the seat popup next to the clicked table (a second click on it closes it). */
+  /** Opens the seat popup for the clicked table (a second click on it closes it). */
   pickTable({ table, anchor }: { table: number; anchor: HTMLElement }): void {
     if (this.popup()?.table === table) return this.closePopup();
     const r = anchor.getBoundingClientRect();
@@ -231,14 +265,14 @@ export class BookingPage {
     this.picked.set(null);
   }
 
-  /** Clicks outside the popup and outside the tables close it. */
+  /** Desktop: clicks outside the popup and outside the tables close it. */
   onDocumentClick(event: MouseEvent): void {
-    if (this.picked() && !(event.target as Element).closest?.('.seat-popup, button.fp-body')) this.closePopup();
+    if (this.popup() && !(event.target as Element).closest?.('.seat-popup, .fp-hit')) this.closePopup();
   }
 
-  /** On desktop the popup is pinned next to its table, so scrolling the page closes it. */
-  onWindowScroll(): void {
-    if (this.picked() && !window.matchMedia('(max-width: 650px)').matches) this.closePopup();
+  /** On desktop the popup is pinned next to its table, so scrolling or resizing closes it. */
+  onViewportChange(): void {
+    if (this.popup() && !this.mobile()) this.closePopup();
   }
 
   tableSize(table: number): number {
