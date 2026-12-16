@@ -55,7 +55,8 @@
             ],
             "styles": [
               "src/styles.css",
-              "src/responsive.css"
+              "src/responsive.css",
+              "src/polish.css"
             ]
           },
           "configurations": {
@@ -84,6 +85,10 @@
         },
         "serve": {
           "builder": "@angular/build:dev-server",
+          "options": {
+            "proxyConfig": "proxy.conf.json",
+            "allowedHosts": true
+          },
           "configurations": {
             "production": {
               "buildTarget": "ticket-frontend:build:production"

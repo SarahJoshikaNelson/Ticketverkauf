@@ -1,5 +1,5 @@
 import { Component, computed, inject, input } from '@angular/core';
-import { money, typeLabel } from '../core/format';
+import { dateOnly, money, typeLabel } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
 import { Order } from '../core/models';
@@ -21,9 +21,9 @@ import { StatusBadgeComponent } from './status-badge.component';
       <div class="page-head">
         <span class="eyebrow">Deine persönliche Startaufstellung</span>
         <h1>{{ user() ? 'Hallo, ' + user()!.name.split(' ')[0] + '.' : 'Deine Tickets.' }}</h1>
-        <p>{{ user() ? 'Schüler-Demokonto · ' + user()!.email : 'Hier findest du die Demo-Buchungen dieses Browsers. Ein Account ist für Gastbuchungen nicht nötig.' }}</p>
+        <p>{{ user() ? 'Schülerkonto · ' + user()!.email : 'Hier findest du die Buchungen, die du in diesem Browser gemacht hast. Ein Account ist für Gastbuchungen nicht nötig.' }}</p>
         @if (user()) {
-          <button class="text-link" (click)="logout()">Vom Demokonto abmelden</button>
+          <button class="text-link" (click)="logout()">Abmelden</button>
         } @else {
           <button class="text-link" (click)="modal.openLogin()">Mit Schul-E-Mail anmelden</button>
         }
@@ -36,8 +36,9 @@ import { StatusBadgeComponent } from './status-badge.component';
             <article class="order-card">
               <div>
                 <span ballStatusBadge [status]="o.status"></span>
-                <h2>{{ o.qty }} × {{ typeLabel(o.type) }}</h2>
+                <h2>{{ o.qty }} × {{ typeLabel(o.type) }}</h2>@if (o.printed) {<p>inkl. gedruckter Ballkarten zum Abholen</p>}
                 <p>{{ o.id }} · {{ o.name }}<br>{{ o.email }}</p>
+                @if (o.paymentDueAt) {<p class="small"><strong>Zahlungsfrist: bis {{ dateOnly(o.paymentDueAt) }}</strong> – danach wird die Reservierung automatisch storniert.</p>}
                 @if (o.seats.length) {
                   <p class="muted">@for (s of o.seats; track $index) {@if (!$first) {<br>}{{ inventory.seatLabel(s) }}}</p>
                 }
@@ -45,7 +46,7 @@ import { StatusBadgeComponent } from './status-badge.component';
               <div><p><strong>{{ money(o.amount) }}</strong></p><a class="button compact" [class.light]="o.status !== 'email'" [attr.href]="'#order/' + o.id">{{ o.status === 'email' ? 'E-Mail bestätigen' : 'Details ansehen' }}</a></div>
             </article>
           } @empty {
-            <div class="empty"><svg ballIcon="ticket"></svg><p>Dein Abend wartet noch auf dich.<br>Du hast hier noch keine Demo-Tickets reserviert.</p><a class="button" href="#tickets">Tickets auswählen</a></div>
+            <div class="empty"><svg ballIcon="ticket"></svg><p>Dein Abend wartet noch auf dich.<br>Du hast hier noch keine Tickets reserviert.</p><a class="button" href="#tickets">Tickets auswählen</a></div>
           }
         }
       </div>
@@ -56,6 +57,7 @@ import { StatusBadgeComponent } from './status-badge.component';
 export class AccountPage {
   readonly inventory = inject(InventoryStore);
   readonly modal = inject(ModalService);
+  readonly dateOnly = dateOnly;
   private readonly session = inject(SessionService);
   private readonly booking = inject(BookingStore);
   private readonly toast = inject(ToastService);
@@ -68,7 +70,7 @@ export class AccountPage {
   readonly visible = computed(() => {
     const user = this.user();
     return (this.orders() ?? [])
-      .filter((o) => !o.seed && (!user || o.mode === 'guest' || o.email === user.email))
+      .filter((o) => !user || o.mode === 'guest' || o.email === user.email)
       .slice()
       .reverse();
   });
@@ -78,6 +80,6 @@ export class AccountPage {
   logout(): void {
     this.session.setUser(null);
     this.booking.logout();
-    this.toast.show('Vom Demokonto abgemeldet.');
+    this.toast.show('Du bist abgemeldet.');
   }
 }

@@ -1,4 +1,5 @@
 import { Component, inject } from '@angular/core';
+import { ConfigStore } from '../core/config.store';
 import { ModalService } from '../core/modal.service';
 import { BrandComponent } from './brand.component';
 
@@ -9,19 +10,33 @@ import { BrandComponent } from './brand.component';
   template: `
     <footer class="footer">
       <div class="container">
-        <div class="footer-top">
-          <a ballBrand></a>
-          <div class="footer-links">
-            <a href="https://www.htl-leonding.at/" target="_blank" rel="noopener noreferrer">Schulhomepage</a>
-            <button (click)="modal.openInbox()">Demo-Postfach</button>
-            <a href="#admin">Admin-Demo</a>
-            <button (click)="modal.open({ kind: 'legal', tab: 'privacy' })">Datenschutz</button>
-            <button (click)="modal.open({ kind: 'legal', tab: 'imprint' })">Impressum &amp; Bildrechte</button>
+        <div class="footer-grid">
+          <div>
+            <a ballBrand></a>
+            <p>CARS – 5 Jahre auf der Überholspur. Der Maturaball der HTL Leonding · Im Palais · Termin folgt.</p>
+            <p class="footer-support">Keine Bestätigungs-E-Mail bekommen? Bitte prüfe auch deinen Spam- bzw. Junk-Ordner. Fragen zu deiner Bestellung: <a [href]="'mailto:' + config.supportEmail()">{{ config.supportEmail() }}</a></p>
           </div>
+          <nav aria-label="Ball & Tickets">
+            <h2>Ball &amp; Tickets</h2>
+            <ul class="footer-list">
+              <li><a href="#tickets">Tickets &amp; Sitzplätze</a></li>
+              <li><a href="#account">Meine Tickets</a></li>
+              <li><a href="#gallery">Rückblick</a></li>
+            </ul>
+          </nav>
+          <nav aria-label="Rechtliches & Kontakt">
+            <h2>Info &amp; Kontakt</h2>
+            <ul class="footer-list">
+              <li><a [href]="'mailto:' + config.supportEmail()">Support per E-Mail</a></li>
+              <li><button (click)="modal.open({ kind: 'legal', tab: 'imprint' })">Impressum &amp; Kontakt</button></li>
+              <li><button (click)="modal.open({ kind: 'legal', tab: 'privacy' })">Datenschutz</button></li>
+              <li><a href="https://www.htl-leonding.at/" target="_blank" rel="noopener noreferrer">Schulhomepage</a></li>
+            </ul>
+          </nav>
         </div>
         <div class="footer-bottom">
-          <span>Mit Vorfreude gestaltet. Für die Zielgerade unseres Jahrgangs.</span>
-          <span>© {{ year }} · HTL Leonding Maturaball · Design-Prototyp</span>
+          <span>© {{ year }} · HTL Leonding Maturaball · Mit Vorfreude gestaltet.</span>
+          <a class="footer-admin" href="#admin">Admin-Bereich</a>
         </div>
       </div>
     </footer>
@@ -29,5 +44,6 @@ import { BrandComponent } from './brand.component';
 })
 export class FooterComponent {
   readonly modal = inject(ModalService);
+  readonly config = inject(ConfigStore);
   readonly year = new Date().getFullYear();
 }

@@ -1,0 +1,721 @@
+/*
+ * Visual polish layer, loaded after styles.css + responsive.css (which stay the prototype's verbatim
+ * base). Only refines: tokens, hairline borders, typography, motion and tactile feedback. Every
+ * animation uses opacity/transform only, so nothing shifts layout; prefers-reduced-motion turns
+ * all of it off (see the end of this file and responsive.css).
+ */
+
+:root {
+  /* Motion: fast, decisive, natural deceleration */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 150ms;
+  --dur: 200ms;
+  --dur-slow: 250ms;
+
+  /* Hairlines instead of shadows: burgundy at low opacity, gold accent */
+  --line: rgb(117 16 22 / 0.13);
+  --line-strong: rgb(117 16 22 / 0.24);
+  --line-on-dark: rgb(255 255 255 / 0.14);
+  --gold: #cc9b23;
+  --surface: #fff;
+  --surface-sunken: #f8f3f4;
+}
+
+/* ---- Typography ------------------------------------------------------------------------------- */
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+}
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  line-height: 1.65;
+}
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  letter-spacing: 0.005em;
+}
+p,
+li,
+dd {
+  text-wrap: pretty;
+}
+
+/* Numbers that are compared or scanned: prices, totals, ids, counters, dates, seat numbers */
+.price,
+.summary-row,
+.summary-total,
+.metric strong,
+.metric small,
+.quantity span,
+.badge,
+.review-list dd,
+.hall-remaining,
+.ticket-availability,
+.availability-note,
+.step span,
+.seat-btn,
+.seat-table span,
+.bar-value,
+.table-count,
+td,
+.choice strong,
+.order-card,
+.status-card,
+#toast {
+  font-variant-numeric: tabular-nums;
+}
+.mono {
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: 0.02em;
+}
+
+/* Labels and errors: clearer, never colour alone */
+.field > span {
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.field small {
+  line-height: 1.45;
+}
+.error:not(:empty) {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  line-height: 1.45;
+  font-weight: 500;
+}
+.error:not(:empty)::before {
+  content: '!';
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--red);
+  color: #fff;
+  font: 700 0.72rem/18px var(--body);
+  text-align: center;
+}
+.field input:user-invalid {
+  border-color: var(--red);
+}
+
+/* ---- Hairline surfaces ------------------------------------------------------------------------- */
+
+.panel,
+.choice,
+.ticket-card,
+.order-card,
+.metric,
+.chart-card,
+.table-card,
+.email-preview,
+.hall-plan {
+  border-color: var(--line);
+  border-radius: 6px;
+}
+.panel,
+.metric,
+.chart-card,
+.table-card,
+.order-card {
+  background: var(--surface);
+}
+.summary {
+  border-radius: 6px;
+  border: 1px solid rgb(255 255 255 / 0.08);
+}
+.notice {
+  border-radius: 6px;
+}
+.notice svg {
+  vertical-align: -3px;
+  margin-right: 4px;
+}
+.modal {
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  box-shadow: 0 24px 60px -24px rgb(37 4 8 / 0.45);
+}
+#toast {
+  border-radius: 999px;
+  border-color: rgb(255 255 255 / 0.16);
+  box-shadow: 0 10px 30px -12px rgb(37 4 8 / 0.5);
+  padding: 12px 20px;
+}
+.field input,
+.field select,
+.search,
+.filter-select {
+  border-color: var(--line-strong);
+  border-radius: 6px;
+}
+.badge {
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+th {
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+td {
+  border-bottom-color: var(--line);
+  vertical-align: top;
+}
+tbody tr {
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+tbody tr:hover {
+  background: var(--surface-sunken);
+}
+
+/* ---- Interactive elements: hover + tactile press ------------------------------------------------ */
+
+.button,
+.choice,
+.pill,
+.seat-btn,
+.table-action,
+.side-link,
+.copy-btn,
+.ticket-card,
+.memory-card,
+.quantity button,
+.login-link,
+.menu-button,
+.modal-close,
+.text-link {
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* No lift on hover (it reads as floaty); colour change on hover, a quick press on :active */
+.button:hover {
+  transform: none;
+}
+.button {
+  border-radius: 6px;
+  font-weight: 500;
+}
+.button:active:not(:disabled),
+.choice:active:not(:disabled),
+.pill:active,
+.table-action:active:not(:disabled),
+.side-link:active,
+.copy-btn:active,
+.quantity button:active:not(:disabled),
+.ticket-card:active,
+.login-link:active {
+  transform: scale(0.98);
+}
+.seat-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.button:disabled,
+.choice:disabled,
+.table-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.choice:hover:not(:disabled):not(.selected) {
+  border-color: var(--line-strong);
+  background: #fffafb;
+}
+.choice.selected:after {
+  animation: pop var(--dur) var(--ease-out);
+}
+.pill {
+  border-color: var(--line);
+  border-radius: 999px;
+}
+.pill:hover:not(.active) {
+  border-color: var(--line-strong);
+  background: var(--surface-sunken);
+}
+.table-action {
+  border-color: var(--line-strong);
+  border-radius: 6px;
+}
+.table-action:hover:not(:disabled) {
+  background: var(--surface-sunken);
+  border-color: var(--primary);
+}
+.side-link:hover:not(.active) {
+  background: var(--surface-sunken);
+}
+.seat-btn {
+  transition-property: background-color, border-color, color, transform;
+}
+.seat-btn.selected {
+  animation: pop var(--dur) var(--ease-out);
+}
+.ticket-card:hover {
+  border-color: var(--line-strong);
+}
+.quantity button:hover:not(:disabled) {
+  background: #eadfe1;
+}
+.text-link:hover {
+  opacity: 0.75;
+}
+
+/* Copy-to-clipboard buttons (order page payment details) */
+.copy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.copy-btn {
+  flex: none;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--primary);
+  border-radius: 999px;
+  padding: 3px 11px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  /* wide enough for both "Kopieren" and "Kopiert ✓", so the label swap never resizes the row */
+  min-width: 8.2em;
+  text-align: center;
+}
+.copy-btn:hover {
+  border-color: var(--primary);
+}
+.copy-btn.done {
+  background: #dfeddb;
+  border-color: #b7d3b0;
+  color: #2b632c;
+}
+
+/* Focus: crisp gold ring, never removed */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* ---- State changes ---------------------------------------------------------------------------- */
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop {
+  0% {
+    transform: scale(0.85);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+/* Checkout steps and page content swap in without moving anything around them */
+.booking-content > .panel,
+.booking-content > .back-link,
+.status-card,
+.orders-list > *,
+.admin-main > .metrics,
+.admin-main > section,
+.admin-main > .chart-card {
+  animation: enter var(--dur-slow) var(--ease-out) both;
+}
+.step span {
+  transition:
+    background-color var(--dur) var(--ease-out),
+    border-color var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out);
+}
+.badge {
+  animation: fade var(--dur) var(--ease-out);
+  transition:
+    background-color var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out);
+}
+.notice {
+  animation: fade var(--dur) var(--ease-out);
+}
+.modal-overlay {
+  animation: fade var(--dur) var(--ease-out);
+}
+.modal {
+  animation: modal-in var(--dur-slow) var(--ease-out);
+}
+#toast {
+  transition:
+    opacity var(--dur) var(--ease-out),
+    transform var(--dur-slow) var(--ease-out);
+}
+
+/* ---- Footer ----------------------------------------------------------------------------------- */
+
+.footer-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 32px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--line-on-dark);
+}
+.footer-grid h2 {
+  font: 600 0.72rem/1 var(--body);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--yellow);
+  margin: 4px 0 14px;
+}
+.footer-grid p {
+  font-size: 0.85rem;
+  color: #e5c7cc;
+  margin: 14px 0 0;
+  max-width: 34ch;
+}
+.footer-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+.footer-list a,
+.footer-list button {
+  color: #f1dde0;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  opacity: 0.85;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.footer-list a:hover,
+.footer-list button:hover {
+  opacity: 1;
+}
+.footer .footer-bottom {
+  align-items: center;
+  border-top: 0;
+}
+.footer-admin {
+  color: inherit;
+  opacity: 0.55;
+  font-size: 0.72rem;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.footer-admin:hover {
+  opacity: 0.9;
+}
+@media (max-width: 800px) {
+  .footer-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .footer-grid > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 650px) {
+  .footer .footer-bottom {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+  }
+}
+
+/* ---- Booking page: quiet availability + one grid line ------------------------------------------- */
+
+/* Replaces the yellow .availability-overview box: the per-category counts already sit on the
+   choice cards, so the head only carries the total as a calm status line. */
+.availability-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 20px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.availability-status strong {
+  color: var(--primary);
+  font-weight: 600;
+}
+.availability-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3f8a4c;
+  box-shadow: 0 0 0 4px rgb(63 138 76 / 0.14);
+  transition:
+    background-color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
+}
+.availability-status[data-level='low'] .availability-dot {
+  background: var(--gold);
+  box-shadow: 0 0 0 4px rgb(204 155 35 / 0.18);
+}
+.availability-status[data-level='none'] .availability-dot {
+  background: var(--red);
+  box-shadow: 0 0 0 4px rgb(170 37 51 / 0.14);
+}
+
+/* Two-column checkout: the stepper spans exactly the content column, so its four steps, the
+   choice panel below and the "Boxenstopp" summary (whose top meets the panel's) share one grid. */
+@media (min-width: 1101px) {
+  .steps {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-right: calc(330px + 38px);
+  }
+}
+.step {
+  transition: color var(--dur) var(--ease-out);
+}
+
+/* Header nav and gallery cards: same quick, decelerating motion as every other control */
+.desktop-nav a {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.memory-card img {
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+@media (hover: none) {
+  .memory-card:hover img {
+    transform: none;
+  }
+}
+.memory-card:active {
+  transform: scale(0.99);
+}
+
+/* ---- Seat hold countdown (checkout steps 2–3) ------------------------------------------------- */
+
+.hold-timer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+}
+.hold-timer svg {
+  flex: none;
+  margin: 0;
+}
+.hold-timer strong {
+  font-variant-numeric: tabular-nums;
+  display: inline-block;
+  min-width: 5ch;
+  text-align: center;
+}
+.hold-timer.soon {
+  background: #fbecee;
+  border-color: #e7bcc2;
+  color: var(--red);
+  transition:
+    background-color var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out);
+}
+
+/* ---- Admin login ------------------------------------------------------------------------------- */
+
+.admin-login {
+  background: #f6f0f1;
+  min-height: calc(100vh - 125px);
+  display: grid;
+  place-items: center;
+  padding: 56px 18px;
+}
+.admin-login-card {
+  width: min(100%, 400px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 34px 32px 28px;
+  display: grid;
+  gap: 4px;
+  animation: enter var(--dur-slow) var(--ease-out) both;
+}
+.admin-login-card .eyebrow {
+  font-size: 0.75rem;
+}
+.admin-login-card h1 {
+  font-size: 2.2rem;
+  margin: 12px 0 6px;
+}
+.admin-login-card > p:not(.error) {
+  font-size: 0.875rem;
+  color: var(--muted);
+  margin: 0 0 14px;
+}
+.admin-login-card .notice {
+  margin: 0 0 14px;
+}
+.admin-login-card .field {
+  margin: 0;
+}
+.admin-login-card .error {
+  margin: 0;
+  min-height: 1.5em;
+}
+.admin-login-card .button {
+  margin-top: 6px;
+}
+.admin-login-card .text-link {
+  justify-self: center;
+  margin-top: 16px;
+}
+.admin-title-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+/* Remaining session time: quiet, fixed width so the ticking digits never move the buttons */
+.session-timer {
+  min-width: 17ch;
+  text-align: right;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: help;
+  transition: color var(--dur) var(--ease-out);
+}
+.session-timer.soon {
+  color: var(--red);
+  font-weight: 600;
+}
+@media (max-width: 650px) {
+  .admin-login {
+    padding: 32px 14px;
+    align-items: start;
+  }
+  .admin-login-card {
+    padding: 26px 20px 22px;
+  }
+  .admin-title-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-title-actions > .button {
+    font-size: 0.75rem;
+    padding: 9px 11px;
+  }
+  .session-timer {
+    text-align: left;
+    min-width: 0;
+  }
+}
+
+/* ---- Responsive safety ------------------------------------------------------------------------ */
+
+/* Seat plan: each table is 70px plus seats overhanging 30px per side; below ~360px shrink it */
+@media (max-width: 360px) {
+  .tables {
+    gap: 10px;
+  }
+  .table-wrap {
+    zoom: 0.86;
+  }
+}
+@media (max-width: 650px) {
+  .copy-row {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .row-actions .table-action {
+    min-height: 36px;
+  }
+  /* Subtle, but still a 44px touch target */
+  .footer-admin {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .availability-status {
+    margin-top: 16px;
+  }
+  .modal {
+    animation-name: enter;
+  }
+}
+.review-list dd {
+  overflow-wrap: anywhere;
+}
+
+/* ---- Reduced motion: no movement, no scale, instant state changes ------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .button:active,
+  .choice:active,
+  .pill:active,
+  .seat-btn:active,
+  .table-action:active,
+  .side-link:active,
+  .copy-btn:active,
+  .ticket-card:active,
+  .quantity button:active,
+  .login-link:active,
+  .memory-card:active {
+    transform: none !important;
+  }
+}
+
+/* ---- Presale notice and footer support line ----------------------------------------------------- */
+
+.presale-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.presale-notice svg {
+  flex: none;
+  margin: 3px 0 0;
+}
+.page-head .presale-notice {
+  margin: 18px 0 0;
+  max-width: 650px;
+}
+.footer-grid .footer-support a {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

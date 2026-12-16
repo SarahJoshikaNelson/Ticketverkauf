@@ -1,27 +1,18 @@
 import { Injectable, Injector, afterNextRender, computed, inject, signal } from '@angular/core';
-import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from './api.service';
-import { Mail } from './models';
-import { SessionService } from './session.service';
-import { ToastService } from './toast.service';
 
 export type ModalState =
   | { kind: 'login' }
-  | { kind: 'login-mail'; mail: Mail }
-  | { kind: 'inbox'; mails: Mail[] }
+  | { kind: 'login-sent'; email: string }
   | { kind: 'legal'; tab: 'privacy' | 'imprint' }
   | { kind: 'admin-order'; id: string }
   | { kind: 'payment-confirm'; id: string }
   | { kind: 'cancel-confirm'; id: string }
-  | { kind: 'memory'; index: number }
-  | { kind: 'reset' };
+  | { kind: 'memory'; index: number };
 
 /** Single dialog slot rendered into #modal-root, with the prototype's focus handling. */
 @Injectable({ providedIn: 'root' })
 export class ModalService {
   private readonly injector = inject(Injector);
-  private readonly api = inject(ApiService);
-  private readonly session = inject(SessionService);
-  private readonly toast = inject(ToastService);
 
   readonly state = signal<ModalState | null>(null);
   readonly wide = computed(() => ['legal', 'memory'].includes(this.state()?.kind ?? ''));
@@ -49,15 +40,5 @@ export class ModalService {
   openLogin(purpose: 'account' | 'checkout' = 'account'): void {
     this.loginPurpose = purpose;
     this.open({ kind: 'login' });
-  }
-
-  /** Mails for the orders and login links created in this browser, newest first. */
-  async openInbox(): Promise<void> {
-    try {
-      const mails = await this.api.mails(this.session.loginMailIds(), this.session.orderIds());
-      this.open({ kind: 'inbox', mails: mails.slice().reverse() });
-    } catch (err) {
-      this.toast.show(ApiError.from(err).status === 0 ? NETWORK_ERROR_MESSAGE : ApiError.from(err).message);
-    }
   }
 }

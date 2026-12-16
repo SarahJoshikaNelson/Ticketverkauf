@@ -1,4 +1,8 @@
 package org.acme.ball.dto;
 
-public record UserDto(String name, String email) {
+import com.fasterxml.jackson.annotation.JsonProperty;
+import org.acme.ball.entity.UserRole;
+
+public record UserDto(String name, String email, UserRole role,
+                      @JsonProperty("isGraduatingClass") boolean isGraduatingClass) {
 }

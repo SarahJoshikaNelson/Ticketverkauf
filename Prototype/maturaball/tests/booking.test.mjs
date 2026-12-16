@@ -108,13 +108,14 @@ test('Resttickets stimmen mit dem Saalplan überein und stehen auf Startseite un
  assert.equal(a.run("HALLS.reduce((n,_,hall)=>n+remainingTickets('seated',hall),0)"),84);
  assert.equal(a.run("HALLS.flatMap((_,hall)=>[1,2,3,4].flatMap(table=>[1,2,3,4,5,6,7,8].map(seat=>!occupiedSeat(hall,table,seat)))).filter(Boolean).length"),84);
  for(const html of [a.run('homePage()'),a.run('bookingPage()')]){
-  assert.match(html,/Noch <b>572<\/b> Stehplätze verfügbar/);
-  assert.match(html,/Noch <b>84<\/b> Sitzplätze verfügbar/);
-  assert.match(html,/Noch <strong>656<\/strong> Tickets verfügbar/);
-  assert.match(html,/id="ticket-verfuegbarkeit" role="status"/);
+  assert.match(html,/Noch <b>572<\/b> Standard-Tickets verfügbar/);
+  assert.match(html,/Noch <b>84<\/b> Sitzplatz-Tickets verfügbar/);
  }
+ const booking=a.run('bookingPage()');
+ assert.match(booking,/Noch <strong>656<\/strong> Tickets verfügbar/);
+ assert.match(booking,/id="ticket-verfuegbarkeit" role="status"/);
  const home=a.run('homePage()');
- assert.ok(home.indexOf('id="ticket-verfuegbarkeit"')<home.indexOf('class="hero-buttons"'));
+ assert.doesNotMatch(home,/ticket-verfuegbarkeit|intro-strip/);
  a.run("draft.type='seated';draft.hall=1");
  assert.match(a.run('bookingPage()'),/Spiegelsaal: <strong>28 von 32 Sitzplätzen/);
 });

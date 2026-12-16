@@ -1,35 +1,40 @@
 package org.acme.ball.api;
 
-import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
 import java.util.List;
-import org.acme.ball.BallService;
 import org.acme.ball.dto.OrderDto;
+import org.acme.ball.entity.PaymentMethod;
+import org.acme.ball.service.OrderService;
 
-/** Finance team endpoints. Unprotected, like the prototype's open admin demo. Add auth before go-live. */
+/** Finance team endpoints. Require an admin token (see {@link AdminAuthFilter}). */
 @Path("/api/admin/orders")
 public class AdminResource {
 
-    @Inject
-    BallService ball;
+    private final OrderService orders;
+
+    public AdminResource(OrderService orders) {
+        this.orders = orders;
+    }
 
     @GET
     public List<OrderDto> orders() {
-        return ball.allOrders();
+        return orders.allOrders();
     }
 
+    /** Records the payment ({@code ?method=transfer|cash}, default transfer) and e-mails the tickets. */
     @POST
     @Path("/{id}/payment")
-    public OrderDto markPaid(@PathParam("id") String id) {
-        return ball.markPaid(id);
+    public OrderDto markPaid(@PathParam("id") String id, @QueryParam("method") String method) {
+        return orders.markPaid(id, PaymentMethod.parse(method));
     }
 
     @POST
     @Path("/{id}/cancel")
     public OrderDto cancel(@PathParam("id") String id) {
-        return ball.cancel(id);
+        return orders.cancel(id);
     }
 }

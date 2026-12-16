@@ -1,0 +1,94 @@
+package org.acme.ball.service;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.acme.ball.dto.TicketDto;
+import org.acme.ball.entity.Seat;
+import org.acme.ball.entity.Ticket;
+import org.acme.ball.entity.TicketCounter;
+import org.acme.ball.entity.TicketOrder;
+import org.acme.ball.repository.TicketRepository;
+
+/**
+ * Admission tickets: issued once per paid order (one per person, consecutive numbers
+ * {@code CARS-0001}…, a random QR token each).
+ */
+@ApplicationScoped
+public class TicketService {
+
+    private final TicketRepository repo;
+
+    public TicketService(TicketRepository repo) {
+        this.repo = repo;
+    }
+
+    public static String ticketNumber(int n) {
+        return "CARS-%04d".formatted(n);
+    }
+
+    /** Text encoded in a ticket's QR code: only the random token, never the guessable number. */
+    public static String qrPayload(Ticket ticket) {
+        return ticket.qrToken;
+    }
+
+    /**
+     * Creates the order's tickets, if it has none yet. Runs inside the payment transaction: the
+     * counter row lock keeps the numbering consecutive, and a rollback discards the numbers again.
+     */
+    public List<Ticket> issue(TicketOrder order) {
+        List<Ticket> existing = repo.findByOrder(order);
+        if (!existing.isEmpty()) {
+            return existing;
+        }
+        TicketCounter counter = repo.lockCounter();
+        List<Ticket> issued = new ArrayList<>();
+        for (int i = 0; i < order.qty; i++) {
+            Ticket t = new Ticket();
+            t.ticketNumber = ticketNumber(counter.nextNumber++);
+            t.qrToken = UUID.randomUUID().toString();
+            t.order = order;
+            t.position = i + 1;
+            t.category = order.type();
+            t.seat = i < order.seats.size() ? order.seats.get(i) : null;
+            t.printedTicket = order.printed;
+            repo.persist(t);
+            issued.add(t);
+        }
+        return issued;
+    }
+
+    /** The order's issued tickets (empty until it is paid). */
+    public List<Ticket> issued(TicketOrder order) {
+        return repo.findByOrder(order);
+    }
+
+    /** Issued tickets of many orders, by order id (one query for the admin list). */
+    public Map<Long, List<Ticket>> issuedByOrder(Collection<Long> orderIds) {
+        return repo.findByOrderIds(orderIds).stream()
+            .collect(Collectors.groupingBy(t -> t.order.id, Collectors.toList()));
+    }
+
+    public Optional<Ticket> findInOrder(TicketOrder order, String ticketNumber) {
+        return issued(order).stream().filter(t -> t.ticketNumber.equalsIgnoreCase(ticketNumber)).findFirst();
+    }
+
+    /** {@code null} while no tickets are issued, so the field is left out of the order JSON. */
+    public static List<TicketDto> toDtos(List<Ticket> tickets) {
+        return tickets.isEmpty() ? null : tickets.stream().map(TicketService::toDto).toList();
+    }
+
+    public static TicketDto toDto(Ticket t) {
+        return new TicketDto(t.ticketNumber, t.category, t.seat == null ? null : SeatService.toDto(t.seat),
+            t.seat == null ? null : label(t.seat), t.printedTicket);
+    }
+
+    public static String label(Seat seat) {
+        return "%s · Tisch %d · Platz %d".formatted(seat.table.hallName, seat.table.tableNumber, seat.seatNumber);
+    }
+}
