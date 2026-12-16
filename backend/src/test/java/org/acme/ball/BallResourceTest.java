@@ -68,16 +68,17 @@ class BallResourceTest {
 
     private static Map<String, Object> standing(int qty, String email) {
         return Map.of("name", "Testgast", "email", email, "mode", "guest", "type", "standing", "qty", qty,
-            "seats", List.of(), "consent", true);
+            "tables", List.of(), "consent", true);
     }
 
-    private static Map<String, Object> seated(List<Map<String, Integer>> seats, String email) {
+    private static Map<String, Object> seated(List<Map<String, Integer>> tables, String email) {
         return Map.of("name", "Sitzgast", "email", email, "mode", "guest", "type", "seated", "qty", 0,
-            "seats", seats, "consent", true);
+            "tables", tables, "consent", true);
     }
 
-    private static Map<String, Integer> seat(int hall, int table, int seat) {
-        return Map.of("hall", hall, "table", table, "seat", seat);
+    /** {@code qty} seats at a table; the server assigns the seats. */
+    private static Map<String, Integer> table(int hall, int table, int qty) {
+        return Map.of("hall", hall, "table", table, "qty", qty);
     }
 
     private static org.hamcrest.Matcher<BigDecimal> euros(double value) {
@@ -123,9 +124,12 @@ class BallResourceTest {
             .body("standingReserved", equalTo(0))
             .body("standingCapacity", equalTo(1104))
             .body("occupiedSeats", hasSize(0))
-            .body("halls", equalTo(List.of("Festsaal", "Spiegelsaal", "Gartensaal")))
-            .body("tablesPerHall", equalTo(4))
-            .body("seatsPerTable", equalTo(8))
+            .body("halls", equalTo(List.of("Bildersaal", "Parksaal", "Festsaalgalerie", "Roter Saal", "Bildersaalgalerie")))
+            .body("tables", hasSize(82))
+            .body("tables[0].number", equalTo(1))
+            .body("tables[0].label", equalTo("Lehrertisch"))
+            .body("tables[0].sellable", equalTo(false))
+            .body("tables[0].right", equalTo(15))
             .body("maxPerOrder", equalTo(6))
             .body("prices.standing", euros(35))
             .body("prices.seated", euros(45));
@@ -147,7 +151,7 @@ class BallResourceTest {
     @Test
     void orderMailsAreSentForEachStepAndTicketsAfterPayment() throws InterruptedException {
         String email = "mail@example.invalid";
-        String id = order(seated(List.of(seat(0, 4, 3), seat(0, 4, 4)), email)).statusCode(201).extract().path("id");
+        String id = order(seated(List.of(table(0, 4, 2)), email)).statusCode(201).extract().path("id");
         List<Mail> mails = mailsTo(email, 1);
         assertEquals(1, mails.size());
         Mail confirm = mails.get(0);
@@ -172,7 +176,7 @@ class BallResourceTest {
         given().post("/api/admin/orders/" + id + "/payment").then().statusCode(200)
             .body("tickets.ticketNumber", contains("CARS-0001", "CARS-0002"))
             .body("tickets[0].category", equalTo("seated"))
-            .body("tickets[0].seatLabel", equalTo("Festsaal · Tisch 4 · Platz 3"));
+            .body("tickets[0].seatLabel", equalTo("Bildersaal · Tisch 4"));
         given().post("/api/admin/orders/" + id + "/payment").then().statusCode(200);
         assertEquals(3, mailsTo(email, 3).size(), "marking paid twice sends one ticket mail");
         Mail ticketMail = mailbox.getMailsSentTo(email).get(2);
@@ -206,7 +210,7 @@ class BallResourceTest {
         String first = paid(standing(2, "eins@example.invalid"));
         String unpaid = confirmed(standing(1, "offen@example.invalid"));
         given().get("/api/orders/" + unpaid).then().body("tickets", nullValue());
-        String second = paid(seated(List.of(seat(1, 2, 5)), "zwei@example.invalid"));
+        String second = paid(seated(List.of(table(1, 151, 1)), "zwei@example.invalid"));
 
         given().get("/api/orders/" + first).then()
             .body("tickets.ticketNumber", contains("CARS-0001", "CARS-0002"))
@@ -214,7 +218,7 @@ class BallResourceTest {
             .body("tickets[0].printedTicket", equalTo(false));
         given().get("/api/orders/" + second).then()
             .body("tickets.ticketNumber", contains("CARS-0003"))
-            .body("tickets[0].seatLabel", equalTo("Spiegelsaal · Tisch 2 · Platz 5"));
+            .body("tickets[0].seatLabel", equalTo("Parksaal · Tisch 151"));
 
         String token = scannedToken(first, "CARS-0001");
         assertTrue(token.matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}"), token);
@@ -228,7 +232,7 @@ class BallResourceTest {
 
     @Test
     void confirmationGeneratesPaymentDetailsAndScannableGiroCode() throws Exception {
-        Map<String, Object> body = new java.util.HashMap<>(seated(List.of(seat(2, 3, 5), seat(2, 3, 6)), "zahlung@example.invalid"));
+        Map<String, Object> body = new java.util.HashMap<>(seated(List.of(table(2, 202, 2)), "zahlung@example.invalid"));
         body.put("name", "Jörg Müßig");
         String id = order(body).statusCode(201).extract().path("id");
         String reference = given().post("/api/orders/" + id + "/verify").then().statusCode(200)
@@ -317,35 +321,47 @@ class BallResourceTest {
 
     @Test
     void seatConflictIsRejectedAndCancellationReleasesSeats() {
-        String id = order(seated(List.of(seat(0, 4, 1), seat(0, 4, 2)), "sitz@example.invalid")).statusCode(201)
-            .body("qty", equalTo(2)).body("amount", euros(90)).extract().path("id");
-        assertEquals(2, occupiedSeats());
+        // Table 5 in the Bildersaal has 4 seats.
+        String id = order(seated(List.of(table(0, 5, 3)), "sitz@example.invalid")).statusCode(201)
+            .body("qty", equalTo(3)).body("amount", euros(135)).body("seats.seat", contains(1, 2, 3))
+            .extract().path("id");
+        assertEquals(3, occupiedSeats());
 
-        order(seated(List.of(seat(0, 4, 1)), "konflikt@example.invalid")).statusCode(409)
-            .body("code", equalTo("SEAT_TAKEN")).body("seats", equalTo(List.of(seat(0, 4, 1))));
+        order(seated(List.of(table(0, 5, 2)), "konflikt@example.invalid")).statusCode(409)
+            .body("code", equalTo("SEAT_TAKEN")).body("tables", equalTo(List.of(table(0, 5, 1))));
         given().get("/api/admin/orders").then().body("$", hasSize(1));
+        // Several orders can share a table.
+        order(seated(List.of(table(0, 5, 1)), "rest@example.invalid")).statusCode(201).body("seats.seat", contains(4));
 
         given().post("/api/admin/orders/" + id + "/cancel").then().statusCode(200).body("status", equalTo("cancelled"))
-            .body("seats", hasSize(2));
-        assertEquals(0, occupiedSeats());
-        order(seated(List.of(seat(0, 4, 1)), "nachruecker@example.invalid")).statusCode(201);
+            .body("seats", hasSize(3));
+        assertEquals(1, occupiedSeats());
+        order(seated(List.of(table(0, 5, 3)), "nachruecker@example.invalid")).statusCode(201);
+    }
+
+    @Test
+    void oneOrderCanTakeSeatsAtSeveralTables() {
+        order(seated(List.of(table(0, 2, 4), table(3, 50, 2)), "mehrere@example.invalid")).statusCode(201)
+            .body("qty", equalTo(6)).body("seats", hasSize(6));
+        order(seated(List.of(table(0, 2, 4), table(3, 50, 3)), "zuviel@example.invalid")).statusCode(400)
+            .body("code", equalTo("INVALID_SEATS"));
     }
 
     @Test
     void expiredSeatReservationsAreReleased() {
-        String expired = order(seated(List.of(seat(1, 2, 7)), "spaet@example.invalid")).statusCode(201)
+        String expired = order(seated(List.of(table(0, 14, 2)), "spaet@example.invalid")).statusCode(201)
             .extract().path("id");
-        String confirmed = confirmed(seated(List.of(seat(1, 2, 8)), "puenktlich@example.invalid"));
-        assertEquals(2, occupiedSeats());
+        String confirmed = confirmed(seated(List.of(table(0, 14, 2)), "puenktlich@example.invalid"));
+        assertEquals(4, occupiedSeats(), "table 14 (4 seats) is full");
 
         // Run the cleanup as if the timeout (15 minutes) had passed.
         assertEquals(1, seatService.releaseExpired(Instant.now().plus(Duration.ofMinutes(16))));
-        assertEquals(1, occupiedSeats());
+        assertEquals(2, occupiedSeats());
         given().get("/api/orders/" + expired).then().body("status", equalTo("cancelled"));
         given().post("/api/orders/" + expired + "/verify").then().statusCode(409)
             .body("code", equalTo("RESERVATION_EXPIRED"));
         given().get("/api/orders/" + confirmed).then().body("status", equalTo("payment"));
-        order(seated(List.of(seat(1, 2, 7)), "neu@example.invalid")).statusCode(201);
+        order(seated(List.of(table(0, 14, 2)), "neu@example.invalid")).statusCode(201);
     }
 
     @Test
@@ -365,7 +381,7 @@ class BallResourceTest {
     void studentOrderRequiresConfirmedLogin() throws InterruptedException {
         String email = "test@students.htl-leonding.ac.at";
         Map<String, Object> student = Map.of("name", "Schüler", "email", email,
-            "mode", "student", "type", "standing", "qty", 1, "seats", List.of(), "consent", true);
+            "mode", "student", "type", "standing", "qty", 1, "tables", List.of(), "consent", true);
         order(student).statusCode(403).body("code", equalTo("LOGIN_REQUIRED"));
 
         given().contentType(ContentType.JSON).body(Map.of("name", "Schüler", "email", "test@example.invalid"))
@@ -406,8 +422,8 @@ class BallResourceTest {
     @Test
     void invalidQuantitiesAndSoldOutStandingAreRejected() {
         order(standing(7, "zuviel@example.invalid")).statusCode(400).body("code", equalTo("INVALID_QUANTITY"));
-        order(seated(List.of(seat(0, 5, 1)), "ungueltig@example.invalid")).statusCode(400);
-        order(seated(List.of(seat(1, 4, 1), seat(1, 4, 1)), "doppelt@example.invalid")).statusCode(400);
+        order(seated(List.of(table(0, 1, 1)), "ungueltig@example.invalid")).statusCode(400);
+        order(seated(List.of(table(1, 153, 1), table(1, 153, 1)), "doppelt@example.invalid")).statusCode(400);
         for (int i = 0; i < 183; i++) {
             order(standing(6, "voll" + i + "@example.invalid")).statusCode(201);
         }

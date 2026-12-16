@@ -79,7 +79,7 @@ import { StatusBadgeComponent } from './pages/status-badge.component';
                     <dt>Bezahlt</dt><dd>{{ dateTime(o.paidAt) }}@if (o.paymentMethod) { · {{ paymentMethodText[o.paymentMethod] }}}</dd>
                   }
                   @if (o.seats.length) {
-                    <dt>Plätze</dt><dd>@for (s of o.seats; track $index) {@if (!$first) {<br>}{{ inventory.seatLabel(s) }}}</dd>
+                    <dt>Plätze</dt><dd>@for (label of inventory.seatLabels(o.seats); track $index) {@if (!$first) {<br>}{{ label }}}</dd>
                   }
                   <dt>Zugang</dt><dd>{{ o.mode === 'student' ? 'Schülerkonto' : 'Gast' }}</dd>
                   @if (o.tickets?.length) {

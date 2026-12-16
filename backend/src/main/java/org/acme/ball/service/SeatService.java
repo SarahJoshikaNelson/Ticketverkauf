@@ -5,12 +5,18 @@ import jakarta.transaction.Transactional;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.SeatDto;
 import org.acme.ball.dto.SeatHoldDto;
+import org.acme.ball.dto.TableSeatsDto;
+import org.acme.ball.entity.BallTable;
 import org.acme.ball.entity.OrderStatus;
 import org.acme.ball.entity.Seat;
 import org.acme.ball.entity.SeatStatus;
@@ -48,38 +54,30 @@ public class SeatService {
     }
 
     /**
-     * Pre-order hold ("Weiter" in the seat plan): atomically holds all requested seats for the
-     * browser session for {@code ball.reservation.hold-minutes}, or none of them. Follows the lock
-     * order (seat plan, then seats in ascending id) and checks only after the locks are held. The
-     * session's previous holds on other seats are released, so a changed selection replaces the old
-     * one; holding the same seats again restarts the countdown.
+     * Pre-order hold ("Weiter" in the seat plan): atomically holds the requested number of seats at
+     * each table for the browser session for {@code ball.reservation.hold-minutes}, or none of them.
+     * The seats are assigned by {@link #allocate}. The session's previous holds on other seats are
+     * released, so a changed selection replaces the old one; holding the same tables again keeps the
+     * same seats and restarts the countdown.
      *
-     * @throws ApiException 409 {@code SEAT_TAKEN} with the affected seats if any is booked,
-     *     reserved or held by someone else; 400 for an invalid token or selection
+     * @throws ApiException 409 {@code SEAT_TAKEN} with the tables that have too few free seats;
+     *     400 for an invalid token or selection
      */
     @Transactional
-    public SeatHoldDto hold(List<SeatDto> positions, String clientToken, Instant now) {
+    public SeatHoldDto hold(List<TableSeatsDto> tables, String clientToken, Instant now) {
         presale.requireOpen(now);
         requireClientToken(clientToken);
-        if (positions == null || positions.isEmpty() || positions.size() > config.maxPerOrder()) {
-            throw invalidSeats();
-        }
         lockSeatPlan();
         releaseExpired(now);
-        List<Seat> locked = lockRequested(positions);
-        List<SeatDto> taken = unavailable(locked, clientToken, now);
-        if (!taken.isEmpty()) {
-            throw new ApiException(409, "SEAT_TAKEN",
-                "Mindestens ein ausgewählter Platz wurde gerade von jemand anderem reserviert.", taken);
-        }
+        List<Seat> chosen = allocate(tables, clientToken, now);
         for (Seat previous : seats.lockHeldBy(clientToken)) {
-            if (!locked.contains(previous)) {
+            if (!chosen.contains(previous)) {
                 previous.clearHold();
             }
         }
         Instant until = now.plus(Duration.ofMinutes(config.reservation().holdMinutes()));
-        locked.forEach(s -> s.hold(clientToken, until));
-        return new SeatHoldDto(locked.stream().map(SeatService::toDto).toList(), Timestamps.format(until));
+        chosen.forEach(s -> s.hold(clientToken, until));
+        return new SeatHoldDto(perTable(chosen), Timestamps.format(until));
     }
 
     /** Releases every hold of the browser session (back to the seat plan, timer ran out). */
@@ -107,27 +105,63 @@ public class SeatService {
     }
 
     /**
-     * Resolves and row-locks the requested positions.
+     * Assigns seats for the requested tables: row-locks every seat of those tables (ascending id,
+     * step 3 of the lock order) and, per table, picks {@code qty} available seats, preferring the
+     * ones {@code clientToken} already holds, then the lowest seat numbers. Holds of
+     * {@code clientToken} count as available. Call after {@link #lockSeatPlan}.
      *
-     * @throws ApiException {@code INVALID_SEATS} if a position is duplicated or does not exist
+     * @return the chosen seats, row-locked
+     * @throws ApiException 400 {@code INVALID_SEATS} for an empty, too large or duplicated selection
+     *     or a table that is not sold; 409 {@code SEAT_TAKEN} listing each table with too few free
+     *     seats and how many are still free there
      */
-    public List<Seat> lockRequested(List<SeatDto> positions) {
-        if (new LinkedHashSet<>(positions).size() != positions.size()) {
+    public List<Seat> allocate(List<TableSeatsDto> tables, String clientToken, Instant now) {
+        if (tables == null || tables.isEmpty() || seatCount(tables) > config.maxPerOrder()) {
             throw invalidSeats();
         }
+        Set<String> seen = new HashSet<>();
         List<Long> ids = new ArrayList<>();
-        for (SeatDto p : positions) {
-            ids.add(seats.findIdAt(p.hall(), p.table(), p.seat()).orElseThrow(SeatService::invalidSeats));
+        for (TableSeatsDto t : tables) {
+            List<Long> atTable = seats.findIdsAtTable(t.hall(), t.table());
+            if (t.qty() < 1 || atTable.isEmpty() || !seen.add(t.hall() + "-" + t.table())) {
+                throw invalidSeats();
+            }
+            ids.addAll(atTable);
         }
-        return seats.lockAll(ids);
+        List<Seat> locked = seats.lockAll(ids);
+        List<Seat> chosen = new ArrayList<>();
+        List<TableSeatsDto> tooFull = new ArrayList<>();
+        for (TableSeatsDto t : tables) {
+            List<Seat> free = locked.stream()
+                .filter(s -> s.table.hallIndex == t.hall() && s.table.tableNumber == t.table())
+                .filter(s -> s.isAvailableFor(clientToken, now))
+                .sorted(Comparator.comparing((Seat s) -> !s.isHeldBy(clientToken, now))
+                    .thenComparingInt(s -> s.seatNumber))
+                .toList();
+            if (free.size() < t.qty()) {
+                tooFull.add(new TableSeatsDto(t.hall(), t.table(), free.size()));
+            } else {
+                chosen.addAll(free.subList(0, t.qty()));
+            }
+        }
+        if (!tooFull.isEmpty()) {
+            throw new ApiException(409, "SEAT_TAKEN",
+                "An mindestens einem Tisch sind inzwischen nicht mehr genug Plätze frei.", tooFull);
+        }
+        return chosen;
     }
 
-    /**
-     * The positions among {@code locked} that are booked, reserved or held by another browser
-     * session right now. Holds of {@code clientToken} count as available.
-     */
-    public List<SeatDto> unavailable(List<Seat> locked, String clientToken, Instant now) {
-        return locked.stream().filter(s -> !s.isAvailableFor(clientToken, now)).map(SeatService::toDto).toList();
+    /** Seat counts per table, in the order the tables first appear. */
+    public static List<TableSeatsDto> perTable(List<Seat> seatList) {
+        Map<BallTable, Integer> counts = new LinkedHashMap<>();
+        seatList.forEach(s -> counts.merge(s.table, 1, Integer::sum));
+        return counts.entrySet().stream()
+            .map(e -> new TableSeatsDto(e.getKey().hallIndex, e.getKey().tableNumber, e.getValue()))
+            .toList();
+    }
+
+    private static int seatCount(List<TableSeatsDto> tables) {
+        return tables.stream().mapToInt(TableSeatsDto::qty).sum();
     }
 
     public void reserve(List<Seat> locked, TicketOrder order, Instant until) {
@@ -187,6 +221,6 @@ public class SeatService {
     }
 
     private static ApiException invalidSeats() {
-        return ApiException.badRequest("INVALID_SEATS", "Bitte wähle 1 bis 6 gültige Sitzplätze.");
+        return ApiException.badRequest("INVALID_SEATS", "Bitte wähle 1 bis 6 Plätze an gültigen Tischen.");
     }
 }

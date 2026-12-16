@@ -33,7 +33,7 @@ describe('format (prototype finance logic)', () => {
     expect(csvCell('A"B')).toBe('"A""B"');
     const csv = ordersCsv(seedOrders().slice(0, 1), ['Festsaal', 'Spiegelsaal', 'Gartensaal']);
     expect(csv.startsWith('﻿"Buchungsnummer"')).toBe(true);
-    expect(csv).toContain('"Festsaal · Tisch 1 · Platz 1 | Festsaal · Tisch 1 · Platz 2"');
+    expect(csv).toContain('"Festsaal · Tisch 1 · 2 Plätze"');
     expect(csv).toContain('"90,00"');
   });
 

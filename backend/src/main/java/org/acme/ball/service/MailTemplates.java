@@ -10,11 +10,12 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.PaymentDto;
-import org.acme.ball.entity.Seat;
 import org.acme.ball.entity.Ticket;
 import org.acme.ball.entity.TicketOrder;
 import org.acme.ball.entity.TicketType;
@@ -285,9 +286,9 @@ public class MailTemplates {
     /** Compact line items with seat chips and a total row; amounts right-aligned. */
     private String positions(TicketOrder order) {
         StringBuilder chips = new StringBuilder();
-        for (Seat s : order.seats) {
-            chips.append(chip(esc(TicketService.label(s))));
-        }
+        Map<String, Integer> perTable = new LinkedHashMap<>();
+        order.seats.forEach(s -> perTable.merge(TicketService.label(s), 1, Integer::sum));
+        perTable.forEach((table, n) -> chips.append(chip(esc(table + " · " + n + (n == 1 ? " Platz" : " Plätze")))));
         List<String> rows = new ArrayList<>();
         rows.add(item(order.qty + " × " + esc(order.category.name), "à " + money(order.category.price),
             chips.toString(), money(order.amount.subtract(order.printFee))));

@@ -37,12 +37,12 @@ class PresaleNotStartedTest {
         given().get("/api/config").then().body("presaleStatus", equalTo("NOT_STARTED"))
             .body("presaleStart", equalTo("2099-01-10T18:00:00+01:00"));
         given().contentType(ContentType.JSON)
-            .body(Map.of("clientToken", "frueh-000-0000-0000-000000000001", "seats", List.of(Map.of("hall", 0, "table", 1, "seat", 1))))
+            .body(Map.of("clientToken", "frueh-000-0000-0000-000000000001", "tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1))))
             .post("/api/seats/hold").then().statusCode(403).body("code", equalTo("PRESALE_NOT_STARTED"))
             .body("message", startsWith("Der Vorverkauf hat noch nicht begonnen. Er startet am 10.01.2099 um 18:00 Uhr"));
         given().contentType(ContentType.JSON)
             .body(Map.of("name", "Früh", "email", "frueh@example.invalid", "mode", "guest", "type", "standing",
-                "qty", 1, "seats", List.of(), "consent", true, "printed", false))
+                "qty", 1, "tables", List.of(), "consent", true, "printed", false))
             .post("/api/orders").then().statusCode(403).body("code", equalTo("PRESALE_NOT_STARTED"));
     }
 }

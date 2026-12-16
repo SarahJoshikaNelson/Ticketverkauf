@@ -83,7 +83,7 @@ describe('ConfigStore', () => {
     const booking = TestBed.inject(BookingStore);
     TestBed.inject(InventoryStore).data.set(inventoryFor(seedOrders()));
     booking.setType('seated');
-    booking.toggleSeat(4, 3);
+    booking.changeTableSeats(4, 1);
     await booking.next();
     http.expectNone((r) => r.url.endsWith('/seats/hold'));
     expect(booking.step()).toBe(1);

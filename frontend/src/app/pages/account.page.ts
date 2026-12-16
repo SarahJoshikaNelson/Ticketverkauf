@@ -40,7 +40,7 @@ import { StatusBadgeComponent } from './status-badge.component';
                 <p>{{ o.id }} · {{ o.name }}<br>{{ o.email }}</p>
                 @if (o.paymentDueAt) {<p class="small"><strong>Zahlungsfrist: bis {{ dateOnly(o.paymentDueAt) }}</strong> – danach wird die Reservierung automatisch storniert.</p>}
                 @if (o.seats.length) {
-                  <p class="muted">@for (s of o.seats; track $index) {@if (!$first) {<br>}{{ inventory.seatLabel(s) }}}</p>
+                  <p class="muted">@for (label of inventory.seatLabels(o.seats); track $index) {@if (!$first) {<br>}{{ label }}}</p>
                 }
               </div>
               <div><p><strong>{{ money(o.amount) }}</strong></p><a class="button compact" [class.light]="o.status !== 'email'" [attr.href]="'#order/' + o.id">{{ o.status === 'email' ? 'E-Mail bestätigen' : 'Details ansehen' }}</a></div>
