@@ -2,9 +2,6 @@ package org.acme.ball.service;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import java.time.Instant;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.UUID;
 import org.acme.ball.entity.MailKind;
 import org.acme.ball.entity.SentMail;
 import org.acme.ball.entity.TicketOrder;
@@ -32,52 +29,40 @@ public class MailService {
     /** Mail 1 (double opt-in), rendered inside the order's transaction and sent after its commit. */
     public MailTemplates.Content prepareVerification(TicketOrder order) {
         MailTemplates.Content content = templates.verification(order);
-        log(MailKind.VERIFY, content.subject(), order.email, null, order);
+        log(MailKind.VERIFY, content.subject(), order.email, order);
         return content;
     }
 
     /** Mail 2: invoice with the bank-transfer details. */
     public void sendPaymentDetails(TicketOrder order) {
         MailTemplates.Content content = templates.paymentDetails(order);
-        log(MailKind.PAYMENT, content.subject(), order.email, null, order);
+        log(MailKind.PAYMENT, content.subject(), order.email, order);
         delivery.send(order.email, content);
     }
 
     /** Mail 3: the tickets with one QR code each. */
     public void sendTickets(TicketOrder order) {
         MailTemplates.Content content = templates.tickets(order);
-        log(MailKind.TICKETS, content.subject(), order.email, null, order);
+        log(MailKind.TICKETS, content.subject(), order.email, order);
         delivery.send(order.email, content);
     }
 
-    /** Login link for the school account; the mail's id is the link's secret. */
-    public void sendLoginLink(String name, String email) {
-        SentMail mail = log(MailKind.LOGIN, MailTemplates.LOGIN_SUBJECT, email, name, null);
-        mails.flush(); // assigns the id
-        delivery.send(email, templates.login(name, mail.id.toString()));
+    /** One-click login link for a guest's "Meine Tickets" (no order attached). */
+    public void sendGuestLoginLink(String name, String email, String token) {
+        MailTemplates.Content content = templates.guestLoginLink(name, token);
+        log(MailKind.GUEST_LINK, content.subject(), email, null);
+        delivery.send(email, content);
     }
 
-    public Optional<SentMail> findLoginMail(String id) {
-        return parse(id).flatMap(mails::findByIdOptional).filter(m -> m.kind == MailKind.LOGIN);
-    }
-
-    private SentMail log(MailKind kind, String subject, String email, String name, TicketOrder order) {
+    private SentMail log(MailKind kind, String subject, String email, TicketOrder order) {
         SentMail mail = new SentMail();
         mail.kind = kind;
         mail.subject = subject;
         mail.email = email;
-        mail.name = name;
         mail.order = order;
         mail.createdAt = Instant.now();
         mails.persist(mail);
         return mail;
     }
 
-    private static Optional<UUID> parse(String id) {
-        try {
-            return Optional.of(UUID.fromString(Objects.requireNonNull(id)));
-        } catch (IllegalArgumentException | NullPointerException e) {
-            return Optional.empty();
-        }
-    }
 }

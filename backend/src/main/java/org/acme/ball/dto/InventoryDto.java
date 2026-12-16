@@ -8,6 +8,7 @@ public record InventoryDto(List<String> halls, Prices prices, int standingCapaci
                            int seatsPerTable, int maxPerOrder, int standingReserved, List<SeatDto> occupiedSeats,
                            BigDecimal printedTicketFee) {
 
-    public record Prices(BigDecimal standing, BigDecimal seated) {
+    /** {@code standingStudent}: one discounted standard ticket per signed-in HTL account. */
+    public record Prices(BigDecimal standing, BigDecimal seated, BigDecimal standingStudent) {
     }
 }

@@ -1,16 +1,22 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, afterNextRender, computed, inject, input, signal } from '@angular/core';
+import { ApiError, NETWORK_ERROR_MESSAGE } from '../core/api.service';
+import { AuthService } from '../core/auth.service';
+import { BookingStore } from '../core/booking.store';
 import { dateOnly, money, typeLabel } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
 import { Order } from '../core/models';
 import { SessionService } from '../core/session.service';
-import { BookingStore } from '../core/booking.store';
-import { ToastService } from '../core/toast.service';
 import { FooterComponent } from '../layout/footer.component';
 import { HeaderComponent } from '../layout/header.component';
 import { IconDirective } from '../layout/icon.directive';
 import { StatusBadgeComponent } from './status-badge.component';
 
+/**
+ * "Meine Tickets": the HTL account's orders, or for guests all orders of their e-mail address once
+ * they clicked a link from their mailbox (login link or order confirmation) – no code to type, and
+ * nobody can open someone else's tickets by typing an address. Until then: this browser's orders.
+ */
 @Component({
   selector: 'ball-account-page',
   imports: [HeaderComponent, FooterComponent, IconDirective, StatusBadgeComponent],
@@ -20,33 +26,118 @@ import { StatusBadgeComponent } from './status-badge.component';
     <main class="container" id="main">
       <div class="page-head">
         <span class="eyebrow">Deine persönliche Startaufstellung</span>
-        <h1>{{ user() ? 'Hallo, ' + user()!.name.split(' ')[0] + '.' : 'Deine Tickets.' }}</h1>
-        <p>{{ user() ? 'Schülerkonto · ' + user()!.email : 'Hier findest du die Buchungen, die du in diesem Browser gemacht hast. Ein Account ist für Gastbuchungen nicht nötig.' }}</p>
+        <h1>{{ user() ? 'Hallo, ' + firstName() + '.' : 'Meine Tickets.' }}</h1>
+        <p>
+          {{
+            user()
+              ? (user()!.accountType === 'guest' ? 'Gast' : 'HTL-Account') + ' · ' + user()!.email
+              : 'Melde dich an, um alle deine Bestellungen und Tickets zu sehen.'
+          }}
+        </p>
         @if (user()) {
-          <button class="text-link" (click)="logout()">Abmelden</button>
-        } @else {
-          <button class="text-link" (click)="modal.openLogin()">Mit Schul-E-Mail anmelden</button>
+          <button class="text-link" (click)="logout()">Logout</button>
         }
       </div>
+
+      @if (needsLink()) {
+        <section class="panel code-panel" aria-live="polite">
+          <h2>Alle deine Tickets mit einem Klick.</h2>
+          @if (linkSent()) {
+            <p>
+              Wir haben dir einen Link an <strong>{{ user()!.email }}</strong> geschickt. Ein Klick
+              darauf – auf diesem oder einem anderen Gerät – und hier erscheinen alle Tickets zu
+              deiner E-Mail-Adresse. Schau auch im Spam-Ordner nach.
+            </p>
+          } @else {
+            <p>
+              Damit nur du deine Tickets siehst, schicken wir dir einen Link an
+              <strong>{{ user()!.email }}</strong>.
+            </p>
+          }
+          <button class="text-link" (click)="sendLink()" [disabled]="busy()">
+            {{ busy() ? 'Wird gesendet …' : linkSent() ? 'Link erneut senden' : 'Link senden' }}
+          </button>
+          <p class="error" role="alert">{{ linkError() }}</p>
+        </section>
+      }
       <div class="orders-list">
-        @if (orders() === null || !ready()) {
-          <div class="empty"><svg ballIcon="ticket"></svg><p>Deine Tickets konnten gerade nicht geladen werden.<br>Bitte versuche es in einem Moment erneut.</p><a class="button" href="#tickets">Tickets auswählen</a></div>
+        @if (!user()) {
+          <div class="empty">
+            <svg ballIcon="user"></svg>
+            <p>
+              Du bist nicht angemeldet.<br />Als Gast (Name + E-Mail) oder mit deinem HTL-Account
+              siehst du hier alle deine Tickets.
+            </p>
+            <button class="button" (click)="modal.openLogin()">Login</button>
+          </div>
+        } @else if (visible() === null || !ready()) {
+          <div class="empty">
+            <svg ballIcon="ticket"></svg>
+            <p>
+              Deine Tickets konnten gerade nicht geladen werden.<br />Bitte versuche es in einem
+              Moment erneut.
+            </p>
+            <a class="button" href="#tickets">Tickets auswählen</a>
+          </div>
         } @else {
-          @for (o of visible(); track o.id) {
+          @for (o of visible()!; track o.id) {
             <article class="order-card">
               <div>
                 <span ballStatusBadge [status]="o.status"></span>
-                <h2>{{ o.qty }} × {{ typeLabel(o.type) }}</h2>@if (o.printed) {<p>inkl. gedruckter Ballkarten zum Abholen</p>}
-                <p>{{ o.id }} · {{ o.name }}<br>{{ o.email }}</p>
-                @if (o.paymentDueAt) {<p class="small"><strong>Zahlungsfrist: bis {{ dateOnly(o.paymentDueAt) }}</strong> – danach wird die Reservierung automatisch storniert.</p>}
+                <h2>{{ o.qty }} × {{ typeLabel(o.type) }}</h2>
+                @if (o.printed) {
+                  <p>inkl. gedruckter Ballkarten zum Abholen</p>
+                }
+                <p>{{ o.id }} · {{ o.name }}<br />{{ o.email }}</p>
+                @if (o.paymentDueAt) {
+                  <p class="small">
+                    <strong>Zahlungsfrist: bis {{ dateOnly(o.paymentDueAt) }}</strong> – danach wird
+                    die Reservierung automatisch storniert.
+                  </p>
+                }
+                @if (o.tickets?.length) {
+                  <p class="small ticket-numbers">
+                    {{ o.tickets!.length }} {{ o.tickets!.length === 1 ? 'Ticket' : 'Tickets' }} mit
+                    QR-Code bereit
+                  </p>
+                }
                 @if (o.seats.length) {
-                  <p class="muted">@for (s of o.seats; track $index) {@if (!$first) {<br>}{{ inventory.seatLabel(s) }}}</p>
+                  <p class="muted">
+                    @for (s of o.seats; track $index) {
+                      @if (!$first) {
+                        <br />
+                      }
+                      {{ inventory.seatLabel(s) }}
+                    }
+                  </p>
                 }
               </div>
-              <div><p><strong>{{ money(o.amount) }}</strong></p><a class="button compact" [class.light]="o.status !== 'email'" [attr.href]="'#order/' + o.id">{{ o.status === 'email' ? 'E-Mail bestätigen' : 'Details ansehen' }}</a></div>
+              <div>
+                <p>
+                  <strong>{{ money(o.amount) }}</strong>
+                </p>
+                <a
+                  class="button compact"
+                  [class.light]="o.status !== 'email'"
+                  [attr.href]="orderLink(o)"
+                  >{{
+                    o.status === 'email'
+                      ? 'E-Mail bestätigen'
+                      : o.status === 'paid'
+                        ? 'Tickets ansehen'
+                        : 'Details ansehen'
+                  }}</a
+                >
+              </div>
             </article>
           } @empty {
-            <div class="empty"><svg ballIcon="ticket"></svg><p>Dein Abend wartet noch auf dich.<br>Du hast hier noch keine Tickets reserviert.</p><a class="button" href="#tickets">Tickets auswählen</a></div>
+            @if (!needsLink()) {
+              <div class="empty">
+                <svg ballIcon="ticket"></svg>
+                <p>Du hast noch keine Tickets.</p>
+                <a class="button" href="#tickets">Jetzt Tickets sichern</a>
+              </div>
+            }
           }
         }
       </div>
@@ -57,29 +148,71 @@ import { StatusBadgeComponent } from './status-badge.component';
 export class AccountPage {
   readonly inventory = inject(InventoryStore);
   readonly modal = inject(ModalService);
-  readonly dateOnly = dateOnly;
-  private readonly session = inject(SessionService);
+  readonly session = inject(SessionService);
+  private readonly auth = inject(AuthService);
   private readonly booking = inject(BookingStore);
-  private readonly toast = inject(ToastService);
   readonly user = this.session.user;
 
-  /** Route-resolved: this browser's orders, or null if loading failed. */
+  /** Route-resolved: the account's orders ([] while a guest still has to confirm), or null on failure. */
   readonly orders = input.required<Order[] | null>();
+  /** Guest with name + e-mail who has not clicked a link from the mailbox yet. */
+  readonly needsLink = computed(
+    () => !!this.user() && !this.auth.htlLoggedIn() && !this.auth.guestVerified(),
+  );
+  readonly visible = computed(() => this.orders());
+  readonly linkSent = signal(false);
+  readonly busy = signal(false);
+  readonly linkError = signal('');
+
+  constructor() {
+    // No code to type: an unconfirmed guest gets the login link right away (once per tab and address).
+    afterNextRender(() => {
+      const email = this.user()?.email;
+      if (!this.needsLink() || !email) return;
+      const key = 'ball-link-sent:' + email;
+      if (sessionStorage.getItem(key)) {
+        this.linkSent.set(true);
+        return;
+      }
+      sessionStorage.setItem(key, '1');
+      void this.sendLink();
+    });
+  }
+
   readonly ready = computed(() => this.inventory.data() !== null);
-  /** As in the prototype: guest bookings plus the logged-in student's own bookings, newest first. */
-  readonly visible = computed(() => {
-    const user = this.user();
-    return (this.orders() ?? [])
-      .filter((o) => !user || o.mode === 'guest' || o.email === user.email)
-      .slice()
-      .reverse();
-  });
+  readonly firstName = computed(() => (this.user()?.name ?? '').split(' ')[0]);
   readonly money = money;
   readonly typeLabel = typeLabel;
+  readonly dateOnly = dateOnly;
 
+  orderLink(o: Order): string {
+    return `#order/${encodeURIComponent(o.id)}${o.accessToken ? '?t=' + encodeURIComponent(o.accessToken) : ''}`;
+  }
+
+  async sendLink(): Promise<void> {
+    await this.run(async () => {
+      await this.auth.requestGuestLink();
+      this.linkSent.set(true);
+    });
+  }
+
+  private async run(action: () => Promise<void>): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.linkError.set('');
+    try {
+      await action();
+    } catch (err) {
+      const e = ApiError.from(err);
+      this.linkError.set(e.status === 0 ? NETWORK_ERROR_MESSAGE : e.message);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Logout (HTL: also at Keycloak). */
   logout(): void {
-    this.session.setUser(null);
     this.booking.logout();
-    this.toast.show('Du bist abgemeldet.');
+    this.auth.logout();
   }
 }

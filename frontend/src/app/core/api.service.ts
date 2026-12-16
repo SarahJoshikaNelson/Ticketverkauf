@@ -1,16 +1,16 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, InjectionToken, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+
+/** A guest session after clicking a link from the guest's mailbox (login link or order confirmation). */
+export interface GuestSession {
+  token: string;
+  name: string;
+  email: string;
+  expiresAt: string;
+}
 import { clientToken } from './client-token';
-import {
-  AppConfig,
-  CreateOrderRequest,
-  Inventory,
-  Order,
-  PaymentMethod,
-  Seat,
-  User,
-} from './models';
+import { AppConfig, CreateOrderRequest, Inventory, Me, Order, PaymentMethod, Seat } from './models';
 
 /**
  * Relative, so the app always talks to the host it was loaded from: in development the Angular dev
@@ -63,6 +63,11 @@ export class ApiService {
     }
   }
 
+  /** Login state for the current access token (anonymous without one). */
+  me(): Promise<Me> {
+    return this.call(firstValueFrom(this.http.get<Me>(`${this.base}/me`)));
+  }
+
   config(): Promise<AppConfig> {
     return this.call(firstValueFrom(this.http.get<AppConfig>(`${this.base}/config`)));
   }
@@ -109,85 +114,86 @@ export class ApiService {
     );
   }
 
-  order(id: string): Promise<Order> {
-    return this.call(
-      firstValueFrom(this.http.get<Order>(`${this.base}/orders/${encodeURIComponent(id)}`)),
-    );
-  }
-
-  orders(ids: string[]): Promise<Order[]> {
-    if (!ids.length) return Promise.resolve([]);
-    const params = new HttpParams({ fromObject: { id: ids } });
-    return this.call(firstValueFrom(this.http.get<Order[]>(`${this.base}/orders`, { params })));
-  }
-
-  verifyOrder(id: string): Promise<Order> {
+  /** One order; `token` is its access token (the owning HTL account works without). */
+  order(id: string, token?: string | null): Promise<Order> {
     return this.call(
       firstValueFrom(
-        this.http.post<Order>(`${this.base}/orders/${encodeURIComponent(id)}/verify`, {}),
+        this.http.get<Order>(`${this.base}/orders/${encodeURIComponent(id)}`, {
+          params: token ? { t: token } : {},
+        }),
       ),
     );
   }
 
-  /** E-mails a one-time login link (`#login/<token>`) to the school address. */
-  requestLogin(name: string, email: string): Promise<void> {
+  /** E-mails a one-click login link for "Meine Tickets" (429 when asked too often). */
+  guestLink(name: string, email: string): Promise<void> {
     return this.call(
-      firstValueFrom(this.http.post<void>(`${this.base}/login-requests`, { name, email })),
+      firstValueFrom(this.http.post<void>(`${this.base}/auth/guest/link`, { name, email })),
     );
   }
 
-  confirmLogin(mailId: string): Promise<User> {
+  /** The login link was clicked: a session for the guest's confirmed address (401 `INVALID_LINK`). */
+  guestSessionFromLink(token: string): Promise<GuestSession> {
+    return this.call(
+      firstValueFrom(this.http.post<GuestSession>(`${this.base}/auth/guest/session`, { token })),
+    );
+  }
+
+  /** The order confirmation link was clicked (`&k=`): the same session, no extra mail needed. */
+  guestSessionFromOrder(orderId: string, key: string): Promise<GuestSession> {
     return this.call(
       firstValueFrom(
-        this.http.post<User>(
-          `${this.base}/login-requests/${encodeURIComponent(mailId)}/confirm`,
+        this.http.post<GuestSession>(`${this.base}/auth/guest/from-order`, { orderId, key }),
+      ),
+    );
+  }
+
+  /** The orders this browser placed or opened (booking number + access token); others are left out. */
+  ordersByRefs(refs: { id: string; token: string }[]): Promise<Order[]> {
+    if (!refs.length) return Promise.resolve([]);
+    return this.call(firstValueFrom(this.http.post<Order[]>(`${this.base}/orders/by-refs`, refs)));
+  }
+
+  guestLogout(token: string): Promise<void> {
+    return this.call(
+      firstValueFrom(
+        this.http.post<void>(
+          `${this.base}/auth/guest/logout`,
           {},
+          { headers: { 'X-Guest-Session': token } },
+        ),
+      ),
+    );
+  }
+
+  /** "Meine Tickets": the HTL account's orders, or all orders of a guest's confirmed e-mail address. */
+  myOrders(): Promise<Order[]> {
+    return this.call(firstValueFrom(this.http.get<Order[]>(`${this.base}/my-orders`)));
+  }
+
+  /** The confirmation link from the first e-mail (it carries the order's access token). */
+  verifyOrder(id: string, token?: string | null): Promise<Order> {
+    return this.call(
+      firstValueFrom(
+        this.http.post<Order>(
+          `${this.base}/orders/${encodeURIComponent(id)}/verify`,
+          {},
+          {
+            params: token ? { t: token } : {},
+          },
         ),
       ),
     );
   }
 
   /** URL of the GiroCode (EPC QR code) PNG for a confirmed order's bank transfer. */
-  paymentQrUrl(orderId: string): string {
-    return `${this.base}/orders/${encodeURIComponent(orderId)}/payment-qr`;
+  paymentQrUrl(orderId: string, token?: string | null): string {
+    return `${this.base}/orders/${encodeURIComponent(orderId)}/payment-qr${token ? '?t=' + encodeURIComponent(token) : ''}`;
   }
 
   /** URL of a paid ticket's QR code image, by ticket number (`CARS-0001`). */
-  ticketQrUrl(orderId: string, ticketNumber: string): string {
-    return `${this.base}/orders/${encodeURIComponent(orderId)}/tickets/${encodeURIComponent(ticketNumber)}/qr`;
-  }
-
-  /** 401 wrong password, 429 too many attempts (locked for a few minutes). */
-  adminLogin(password: string): Promise<{ token: string; expiresAt: string }> {
-    return this.call(
-      firstValueFrom(
-        this.http.post<{ token: string; expiresAt: string }>(`${this.base}/admin/login`, {
-          password,
-        }),
-      ),
-    );
-  }
-
-  /** Swaps the current (still valid) admin JWT for one with a fresh 30 minutes. */
-  adminRefresh(): Promise<{ token: string; expiresAt: string }> {
-    return this.call(
-      firstValueFrom(
-        this.http.post<{ token: string; expiresAt: string }>(`${this.base}/admin/refresh`, {}),
-      ),
-    );
-  }
-
-  /** Invalidates the token on the server; the token is passed explicitly, it is already cleared locally. */
-  adminLogout(token: string): Promise<void> {
-    return this.call(
-      firstValueFrom(
-        this.http.post<void>(
-          `${this.base}/admin/logout`,
-          {},
-          { headers: { Authorization: `Bearer ${token}` } },
-        ),
-      ),
-    );
+  ticketQrUrl(orderId: string, ticketNumber: string, token?: string | null): string {
+    return `${this.base}/orders/${encodeURIComponent(orderId)}/tickets/${encodeURIComponent(ticketNumber)}/qr${token ? '?t=' + encodeURIComponent(token) : ''}`;
   }
 
   adminOrders(): Promise<Order[]> {

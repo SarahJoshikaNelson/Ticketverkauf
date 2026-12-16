@@ -1,5 +1,5 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { AdminAuthService } from './admin-auth.service';
+import { AuthService } from './auth.service';
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from './api.service';
 import { adminStats, filterOrders, ordersCsv } from './format';
 import { InventoryStore } from './inventory.store';
@@ -24,9 +24,9 @@ export class AdminStore {
 
   constructor() {
     // Logged out (button, 401 or inactivity): forget the customer data held in memory.
-    const auth = inject(AdminAuthService);
+    const auth = inject(AuthService);
     effect(() => {
-      if (!auth.authenticated()) untracked(() => this.orders.set([]));
+      if (!auth.isAdmin()) untracked(() => this.orders.set([]));
     });
   }
 

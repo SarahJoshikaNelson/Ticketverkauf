@@ -34,7 +34,6 @@ public class MailTemplates {
     /** Shown directly below every GiroCode. */
     public static final String GIROCODE_HINT = "In der Banking-App scannen (nicht Handykamera)";
     public static final String GIROCODE_APPS = "z. B. George, Mein ELBA, Bank Austria";
-    public static final String LOGIN_SUBJECT = "Dein Anmeldelink – Maturaball HTL Leonding";
 
     /** Ball evening facts for the ticket mail. Date and admission are not fixed yet. */
     static final String EVENT_DATE = "Termin folgt";
@@ -88,7 +87,8 @@ public class MailTemplates {
     // ---- Mail 1: confirm the e-mail address / reservation ------------------------------------------
 
     public Content verification(TicketOrder order) {
-        String link = link("order/" + enc(order.code) + "?confirm=1");
+        String link = link("order/" + enc(order.code) + "?confirm=1&t=" + enc(order.accessToken)
+            + "&k=" + enc(order.emailKey));
         String cta = "E-Mail-Adresse bestätigen & Tickets reservieren";
         String deadline = confirmDeadline(order);
         String hint = deadline != null ? deadline
@@ -246,23 +246,24 @@ public class MailTemplates {
             text.toString(), images);
     }
 
-    // ---- Login link -------------------------------------------------------------------------------
+    // ---- Guest login link ("Meine Tickets") ---------------------------------------------------------
 
-    public Content login(String name, String token) {
-        String link = link("login/" + enc(token));
+    public static final String GUEST_LINK_SUBJECT = "Deine Tickets ansehen – Maturaball HTL Leonding";
+
+    public Content guestLoginLink(String name, String token) {
+        String link = link("meine-tickets?login=" + enc(token));
         String html = card(badge()
             + h1("Hallo " + esc(name) + ".")
-            + p("Hier ist dein persönlicher Anmeldelink für den Ticketverkauf. Er funktioniert genau einmal.")
-            + button(link, "Jetzt anmelden")
+            + p("Ein Klick, und du siehst unter „Meine Tickets“ alle Bestellungen und Tickets zu deiner E-Mail-Adresse.")
+            + button(link, "Meine Tickets öffnen")
             + muted("Button funktioniert nicht? <a href=\"" + esc(link) + "\" style=\"color:" + MUTED
-                + ";word-break:break-all\">" + esc(link) + "</a>", "0 0 20px")
-            + muted("Du hast keine Anmeldung angefordert? Dann ignoriere diese E-Mail einfach.", "0"));
-        String text = "Hallo " + name + ".\n\n"
-            + "Hier ist dein persönlicher Anmeldelink für den Ticketverkauf. Er funktioniert genau einmal:\n"
-            + link + "\n\nDu hast keine Anmeldung angefordert? Dann ignoriere diese E-Mail einfach.\n"
+                + ";word-break:break-all\">" + esc(link) + "</a>", "0 0 6px")
+            + muted("Der Link gilt 30 Minuten und funktioniert einmal. Du hast ihn nicht angefordert? Dann ignoriere "
+                + "diese E-Mail einfach – ohne den Link sieht niemand deine Tickets.", "0"));
+        String text = "Hallo " + name + ".\n\nMeine Tickets öffnen:\n" + link + "\n\n"
+            + "Der Link gilt 30 Minuten und funktioniert einmal. Du hast ihn nicht angefordert? Dann ignoriere diese E-Mail.\n"
             + textFooter();
-        return new Content(LOGIN_SUBJECT,
-            layout("Dein Anmeldelink", "Ein Klick und du bist im Ticketverkauf angemeldet.", List.of(html)),
+        return new Content(GUEST_LINK_SUBJECT, layout("Meine Tickets", "Ein Klick zu deinen Tickets.", List.of(html)),
             text, List.of());
     }
 
@@ -289,8 +290,16 @@ public class MailTemplates {
             chips.append(chip(esc(TicketService.label(s))));
         }
         List<String> rows = new ArrayList<>();
-        rows.add(item(order.qty + " × " + esc(order.category.name), "à " + money(order.category.price),
-            chips.toString(), money(order.amount.subtract(order.printFee))));
+        int regular = order.qty - order.studentTickets;
+        if (order.studentTickets > 0) {
+            rows.add(item(order.studentTickets + " × " + esc(order.category.name) + " (HTL-Schüler)",
+                "à " + money(order.studentUnitPrice), "",
+                money(order.studentUnitPrice.multiply(BigDecimal.valueOf(order.studentTickets)))));
+        }
+        if (regular > 0) {
+            rows.add(item(regular + " × " + esc(order.category.name), "à " + money(order.unitPrice),
+                chips.toString(), money(order.unitPrice.multiply(BigDecimal.valueOf(regular)))));
+        }
         if (order.printed) {
             rows.add(item("Gedruckte Ballkarten", order.qty + " × " + money(config.printedTicketFee())
                 + " · zum Abholen", "", money(order.printFee)));
@@ -307,8 +316,15 @@ public class MailTemplates {
 
     private String summaryText(TicketOrder order) {
         StringBuilder t = new StringBuilder();
-        t.append(line(order.qty + " × " + order.category.name + " à " + money(order.category.price),
-            money(order.amount.subtract(order.printFee))));
+        int regular = order.qty - order.studentTickets;
+        if (order.studentTickets > 0) {
+            t.append(line(order.studentTickets + " × " + order.category.name + " (HTL-Schüler) à "
+                + money(order.studentUnitPrice), money(order.studentUnitPrice.multiply(BigDecimal.valueOf(order.studentTickets)))));
+        }
+        if (regular > 0) {
+            t.append(line(regular + " × " + order.category.name + " à " + money(order.unitPrice),
+                money(order.unitPrice.multiply(BigDecimal.valueOf(regular)))));
+        }
         order.seats.forEach(s -> t.append("    ").append(TicketService.label(s)).append("\n"));
         if (order.printed) {
             t.append(line("Gedruckte Ballkarten (" + order.qty + " × " + money(config.printedTicketFee()) + ")",

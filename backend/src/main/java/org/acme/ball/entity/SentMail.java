@@ -38,9 +38,6 @@ public class SentMail extends PanacheEntityBase {
     @Column(nullable = false, length = 200)
     public String subject;
 
-    /** Recipient name (login mails only). */
-    @Column(length = 100)
-    public String name;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "order_id")
@@ -49,6 +46,4 @@ public class SentMail extends PanacheEntityBase {
     @Column(name = "created_at", nullable = false)
     public Instant createdAt;
 
-    @Column(nullable = false)
-    public boolean used;
 }
