@@ -1,8 +1,9 @@
-import { Component, DestroyRef, computed, inject } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { BookingStore } from '../core/booking.store';
 import { ConfigStore } from '../core/config.store';
 import { money, typeLabel } from '../core/format';
-import { InventoryStore } from '../core/inventory.store';
+import { InventoryStore, seatCount } from '../core/inventory.store';
+import { TableLayout } from '../core/models';
 import { ModalService } from '../core/modal.service';
 import { SessionService } from '../core/session.service';
 import { FooterComponent } from '../layout/footer.component';
@@ -10,10 +11,11 @@ import { HeaderComponent } from '../layout/header.component';
 import { IconDirective } from '../layout/icon.directive';
 import { availabilityView } from './availability';
 import { AvailabilityOverviewComponent } from './availability-overview.component';
+import { FloorPlanComponent, TableView } from './floor-plan.component';
 
 @Component({
   selector: 'ball-booking-page',
-  imports: [HeaderComponent, FooterComponent, IconDirective, AvailabilityOverviewComponent],
+  imports: [HeaderComponent, FooterComponent, IconDirective, AvailabilityOverviewComponent, FloorPlanComponent],
   host: { style: 'display: contents' },
   template: `
     <ball-header active="tickets" />
@@ -56,17 +58,15 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                         <button class="pill" [class.active]="d().hall === i" (click)="booking.setHall(i)" [attr.aria-pressed]="d().hall === i">{{ name }} <span class="hall-remaining">{{ inventory.remaining('seated', i) }} frei</span></button>
                       }
                     </div>
-                    <p class="hall-availability" role="status">{{ inventory.halls()[d().hall] }}: <strong>{{ inventory.remaining('seated', d().hall) }} von {{ inventory.seatsPerHall() }} Sitzplätzen</strong> noch verfügbar.</p>
+                    <p class="hall-availability" role="status">{{ inventory.halls()[d().hall] }}: <strong>{{ inventory.remaining('seated', d().hall) }} von {{ inventory.capacity(d().hall) }} Sitzplätzen</strong> noch verfügbar.</p>
                     <div class="hall-plan">
-                      <div class="stage">Tanzfläche / Bühne</div>
-                      <div class="tables">
-                        @for (table of inventory.tables(); track table) {
-                          <div class="table-wrap"><div class="seat-table"><span>Tisch {{ table }}</span>@for (seat of inventory.seatNumbers(); track seat) {<button class="seat-btn" [class.selected]="isSelected(table, seat)" (click)="booking.toggleSeat(table, seat)" [disabled]="isOccupied(table, seat)" [attr.aria-pressed]="isSelected(table, seat)" [attr.aria-label]="seatAria(table, seat)">{{ seat }}</button>}</div></div>
-                        }
-                      </div>
+                      <ball-floor-plan [tables]="inventory.tables(d().hall)" [table]="tableView" (pickTable)="pickTable($event)" />
                       <div class="seat-legend"><span><i></i>Frei</span><span><i class="selected"></i>Deine Auswahl</span><span><i class="occupied"></i>Belegt</span></div>
                     </div>
-                    <p class="note-line"><svg ballIcon="info"></svg> Bis zu 6 Plätze, auch in verschiedenen Sälen.</p>
+                    @if (activeTable(); as t) {
+                      <div class="quantity-row"><span>{{ inventory.halls()[d().hall] }} · Tisch {{ t }}: Wie viele Plätze?</span><div class="quantity"><button (click)="booking.changeTableSeats(t, -1)" aria-label="Ein Platz weniger" [disabled]="booking.seatsAt(t) === 0">−</button><span aria-live="polite">{{ booking.seatsAt(t) }}</span><button (click)="booking.changeTableSeats(t, 1)" aria-label="Ein Platz mehr" [disabled]="booking.seatsAt(t) >= inventory.freeAt(d().hall, t) || booking.quantity() >= inventory.maxPerOrder()">+</button></div></div>
+                    }
+                    <p class="note-line"><svg ballIcon="info"></svg> Wähle einen Tisch und die Anzahl der Plätze – bis zu {{ inventory.maxPerOrder() }} pro Buchung, auch an mehreren Tischen. Die Plätze am Tisch werden dir zugeteilt.</p>
                   }
                 </section>
               }
@@ -101,8 +101,8 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                     <dt>{{ student() ? 'Schul-E-Mail' : 'E-Mail-Adresse' }}</dt><dd>{{ d().email }}</dd>
                     <dt>Zugang</dt><dd>{{ student() ? 'Schülerkonto' : 'Gastbuchung' }}</dd>
                     <dt>Tickets</dt><dd>{{ booking.quantity() }} × {{ typeLabel(d().type) }}</dd>
-                    @if (d().seats.length && d().type === 'seated') {
-                      <dt>Deine Plätze</dt><dd>@for (s of d().seats; track $index) {@if (!$first) {<br>}{{ inventory.seatLabel(s) }}}</dd>
+                    @if (d().tables.length && d().type === 'seated') {
+                      <dt>Deine Plätze</dt><dd>@for (t of d().tables; track $index) {@if (!$first) {<br>}{{ inventory.tableSeatsLabel(t) }}}</dd>
                     }
                   </dl>
                   <h3 style="margin:28px 0 6px">Möchtest du zusätzlich gedruckte Ballkarten zum Abholen?</h3>
@@ -124,8 +124,8 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
             <h2>Dein Abend beginnt hier.</h2>
             <div class="summary-row"><span>{{ booking.quantity() }} × {{ typeLabel(d().type) }}</span><span>{{ money(inventory.prices()[d().type]) }} / Pers.</span></div>
             @if (d().type === 'seated') {
-              @for (s of d().seats; track $index) {
-                <div class="summary-row"><span>{{ inventory.seatLabel(s) }}</span></div>
+              @for (t of d().tables; track $index) {
+                <div class="summary-row"><span>{{ inventory.tableSeatsLabel(t) }}</span></div>
               }
             }
             @if (d().printed) {
@@ -181,19 +181,32 @@ export class BookingPage {
     inject(DestroyRef).onDestroy(() => clearInterval(poll));
   }
 
-  isSelected(table: number, seat: number): boolean {
-    const d = this.d();
-    return d.seats.some((s) => s.hall === d.hall && s.table === table && s.seat === seat);
+  private readonly picked = signal<{ hall: number; table: number } | null>(null);
+  /** Table whose seat counter is shown below the plan, if it is in the hall shown. */
+  readonly activeTable = computed(() => {
+    const p = this.picked();
+    return p && p.hall === this.d().hall ? p.table : null;
+  });
+
+  /** Opens the table's counter; a table without seats chosen yet gets its first seat right away. */
+  pickTable(table: number): void {
+    this.picked.set({ hall: this.d().hall, table });
+    if (this.booking.seatsAt(table) === 0) this.booking.changeTableSeats(table, 1);
   }
 
-  isOccupied(table: number, seat: number): boolean {
-    return this.inventory.isOccupied({ hall: this.d().hall, table, seat });
-  }
-
-  seatAria(table: number, seat: number): string {
-    const state = this.isOccupied(table, seat) ? ', belegt' : this.isSelected(table, seat) ? ', ausgewählt' : '';
-    return `${this.inventory.halls()[this.d().hall]}, Tisch ${table}, Platz ${seat}${state}`;
-  }
+  readonly tableView = (t: TableLayout): TableView => {
+    const hall = this.d().hall;
+    const free = this.inventory.freeAt(hall, t.number);
+    const selected = this.booking.seatsAt(t.number);
+    const state = selected ? `, ${selected} ausgewählt` : free === 0 ? ', ausgebucht' : '';
+    return {
+      taken: this.inventory.occupiedAt(hall, t.number),
+      selected,
+      active: this.activeTable() === t.number,
+      disabled: free === 0 && selected === 0,
+      label: `${this.inventory.halls()[hall]}, Tisch ${t.number}: ${free} von ${seatCount(t)} Plätzen frei${state}`,
+    };
+  };
 
   chooseStudent(): void {
     if (!this.booking.chooseStudent()) this.modal.openLogin('checkout');

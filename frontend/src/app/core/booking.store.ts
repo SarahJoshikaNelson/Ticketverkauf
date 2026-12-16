@@ -5,7 +5,7 @@ import { clientToken } from './client-token';
 import { ConfigStore } from './config.store';
 import { scrollTop } from './format';
 import { InventoryStore } from './inventory.store';
-import { Draft, Seat, TicketType, User } from './models';
+import { Draft, TableSeats, TicketType, User } from './models';
 import { SessionService } from './session.service';
 import { ToastService } from './toast.service';
 
@@ -13,7 +13,7 @@ function freshDraft(user: User | null): Draft {
   return {
     type: 'standing',
     qty: 1,
-    seats: [],
+    tables: [],
     hall: 0,
     mode: user ? 'student' : 'guest',
     name: user?.name ?? '',
@@ -62,7 +62,7 @@ export class BookingStore {
 
   readonly quantity = computed(() => {
     const d = this.draft();
-    return d.type === 'seated' ? d.seats.length : d.qty;
+    return d.type === 'seated' ? d.tables.reduce((n, t) => n + t.qty, 0) : d.qty;
   });
   readonly ticketTotal = computed(
     () => this.inventory.prices()[this.draft().type] * this.quantity(),
@@ -77,7 +77,7 @@ export class BookingStore {
       this.quantity() > 0 &&
       (d.type === 'standing'
         ? d.qty <= this.inventory.remaining('standing')
-        : d.seats.every((s) => !this.inventory.isOccupied(s)))
+        : d.tables.every((t) => t.qty <= this.inventory.freeAt(t.hall, t.table)))
     );
   });
 
@@ -107,23 +107,35 @@ export class BookingStore {
     this.patch({ hall });
   }
 
-  toggleSeat(table: number, seatNo: number): void {
+  /** Seats chosen at a table of the current hall. */
+  seatsAt(table: number): number {
+    const d = this.draft();
+    return d.tables.find((t) => t.hall === d.hall && t.table === table)?.qty ?? 0;
+  }
+
+  /** Changes the number of seats at a table of the current hall; 0 removes the table. */
+  changeTableSeats(table: number, delta: number): void {
     this.conflict.set(null);
     const d = this.draft();
-    const seat = { hall: d.hall, table, seat: seatNo };
-    const idx = d.seats.findIndex(
-      (s) => s.hall === seat.hall && s.table === table && s.seat === seatNo,
-    );
-    if (idx >= 0) this.patch({ seats: d.seats.filter((_, i) => i !== idx) });
-    else if (d.seats.length < this.inventory.maxPerOrder() && !this.inventory.isOccupied(seat))
-      this.patch({ seats: [...d.seats, seat] });
-    else this.toast.show('Du kannst bis zu 6 Sitzplätze pro Buchung wählen.');
+    if (delta > 0 && this.quantity() >= this.inventory.maxPerOrder()) {
+      this.toast.show(`Du kannst bis zu ${this.inventory.maxPerOrder()} Sitzplätze pro Buchung wählen.`);
+      return;
+    }
+    const current = this.seatsAt(table);
+    const qty = Math.max(0, Math.min(current + delta, this.inventory.freeAt(d.hall, table)));
+    const same = (t: TableSeats) => t.hall === d.hall && t.table === table;
+    const tables = current
+      ? d.tables.map((t) => (same(t) ? { ...t, qty } : t)).filter((t) => t.qty > 0)
+      : qty
+        ? [...d.tables, { hall: d.hall, table, qty }]
+        : d.tables;
+    this.patch({ tables });
   }
 
   /**
-   * "Weiter" in step 1. Seated: first holds the chosen seats for this browser session (10 minutes),
-   * so nobody can take them while the form is filled in; if someone else was faster, stays at the
-   * seat plan with a hint.
+   * "Weiter" in step 1. Seated: first holds seats at the chosen tables for this browser session
+   * (10 minutes), so nobody can take them while the form is filled in; if a table filled up
+   * meanwhile, stays at the seat plan with the selection reduced and a hint.
    */
   async next(): Promise<void> {
     if (!this.selectionAvailable() || this.busy()) return;
@@ -132,19 +144,15 @@ export class BookingStore {
     if (d.type === 'seated') {
       this.busy.set(true);
       try {
-        const res = await this.api.holdSeats(d.seats);
+        const res = await this.api.holdSeats(d.tables);
         this.startHold(Date.parse(res.holdExpiresAt));
       } catch (err) {
         const e = ApiError.from(err);
         if (this.presaleClosedError(e)) return;
         if (e.code === 'SEAT_TAKEN') {
-          this.inventory.markOccupied(e.seats);
-          this.dropSeats(e.seats);
-          this.conflict.set(
-            'Mindestens ein ausgewählter Platz wurde gerade von jemand anderem reserviert. Bitte wähle einen anderen freien Platz aus.',
-          );
           await this.inventory.load();
-          this.dropSeats([]);
+          this.capToFree(e.tables);
+          this.conflict.set(tooFullMessage(e.tables, this.inventory.halls()));
         } else {
           this.toast.show(e.status === 0 ? NETWORK_ERROR_MESSAGE : e.message);
         }
@@ -166,18 +174,13 @@ export class BookingStore {
   }
 
   /**
-   * Reloads the seat plan (polled while choosing). Seats someone else reserved meanwhile are taken
-   * out of the selection with a hint.
+   * Reloads the seat plan (polled while choosing). Tables that filled up meanwhile are reduced to
+   * their free seats, with a hint.
    */
   async refreshPlan(): Promise<void> {
     if (!(await this.inventory.load())) return;
-    const lost = this.draft().seats.filter((s) => this.inventory.isOccupied(s));
-    if (lost.length) {
-      this.dropSeats(lost);
-      this.conflict.set(
-        `${joinGerman(lost.map((s) => this.inventory.seatLabel(s)))} ${lost.length > 1 ? 'wurden' : 'wurde'} gerade von jemand anderem reserviert. Bitte wähle einen anderen freien Platz aus.`,
-      );
-    }
+    const reduced = this.capToFree();
+    if (reduced.length) this.conflict.set(tooFullMessage(reduced, this.inventory.halls()));
   }
 
   chooseGuest(): void {
@@ -268,8 +271,13 @@ export class BookingStore {
       return;
     }
     if (!this.presaleOpen()) return;
-    const known = d.type === 'seated' ? d.seats.filter((s) => this.inventory.isOccupied(s)) : [];
-    if (known.length) return this.seatTaken(known);
+    const known =
+      d.type === 'seated'
+        ? d.tables
+            .filter((t) => t.qty > this.inventory.freeAt(t.hall, t.table))
+            .map((t) => ({ ...t, qty: this.inventory.freeAt(t.hall, t.table) }))
+        : [];
+    if (known.length) return this.tablesTaken(known);
     if (d.type === 'standing' && d.qty > this.inventory.remaining('standing'))
       return this.standingTaken();
 
@@ -279,7 +287,7 @@ export class BookingStore {
       mode: d.mode,
       type: d.type,
       qty: this.quantity(),
-      seats: d.type === 'seated' ? d.seats : [],
+      tables: d.type === 'seated' ? d.tables : [],
       consent: d.consent,
       printed: d.printed,
       clientToken: clientToken(),
@@ -307,11 +315,9 @@ export class BookingStore {
       if (this.presaleClosedError(e)) {
         // handled
       } else if (e.code === 'SEAT_TAKEN') {
-        // The server names the lost seats: show them as taken right away, then load the full plan.
-        this.inventory.markOccupied(e.seats);
-        this.seatTaken(e.seats);
+        // The server names the tables that filled up and how many seats are still free there.
         await this.inventory.load();
-        this.patch({ seats: this.draft().seats.filter((s) => !this.inventory.isOccupied(s)) });
+        this.tablesTaken(e.tables);
       } else if (e.code === 'STANDING_UNAVAILABLE') {
         await this.inventory.load();
         this.standingTaken();
@@ -376,37 +382,34 @@ export class BookingStore {
     this.api.releaseSeats().catch(() => undefined);
   }
 
-  /** Removes the given seats (and any now occupied one) from the selection. */
-  private dropSeats(seats: Seat[]): void {
-    const key = (s: Seat) => `${s.hall}-${s.table}-${s.seat}`;
-    const gone = new Set(seats.map(key));
-    this.patch({
-      seats: this.draft().seats.filter((s) => !gone.has(key(s)) && !this.inventory.isOccupied(s)),
+  /**
+   * Reduces every chosen table to the seats still free there (as far as known: the loaded plan
+   * and, if given, the server's 409 counts) and drops tables without any.
+   *
+   * @returns the tables that were reduced, with their new count
+   */
+  private capToFree(serverFree: TableSeats[] = []): TableSeats[] {
+    const reduced: TableSeats[] = [];
+    const tables = this.draft().tables.flatMap((t) => {
+      const fromServer = serverFree.find((f) => f.hall === t.hall && f.table === t.table)?.qty;
+      const free = Math.min(this.inventory.freeAt(t.hall, t.table), fromServer ?? Infinity);
+      if (t.qty <= free) return [t];
+      reduced.push({ ...t, qty: free });
+      return free > 0 ? [{ ...t, qty: free }] : [];
     });
+    if (reduced.length) this.patch({ tables });
+    return reduced;
   }
 
   /**
-   * Someone else booked (some of) the chosen seats first: drop them from the selection, show the
-   * plan of the hall where it happened and explain it in a friendly way.
+   * Someone else was faster at (some of) the chosen tables: reduce the selection, show the plan of
+   * the hall where it happened and explain it in a friendly way.
    */
-  private seatTaken(taken: Seat[]): void {
-    const lost = taken.length
-      ? taken
-      : this.draft().seats.filter((s) => this.inventory.isOccupied(s));
-    const key = (s: Seat) => `${s.hall}-${s.table}-${s.seat}`;
-    const lostKeys = new Set(lost.map(key));
-    this.patch({
-      seats: this.draft().seats.filter(
-        (s) => !lostKeys.has(key(s)) && !this.inventory.isOccupied(s),
-      ),
-      ...(lost.length ? { hall: lost[0].hall } : {}),
-    });
-    const names = joinGerman(lost.map((s) => this.inventory.seatLabel(s)));
-    this.conflict.set(
-      lost.length > 1
-        ? `Oh, jemand war gerade eine Sekunde schneller! ${names} wurden soeben vergeben – bitte wähle andere freie Plätze aus.`
-        : `Oh, jemand war gerade eine Sekunde schneller! ${names || 'Ein Platz'} wurde soeben vergeben – bitte wähle einen anderen freien Platz aus.`,
-    );
+  private tablesTaken(serverFree: TableSeats[]): void {
+    const reduced = this.capToFree(serverFree);
+    const shown = reduced.length ? reduced : serverFree;
+    if (shown.length) this.patch({ hall: shown[0].hall });
+    this.conflict.set(tooFullMessage(shown, this.inventory.halls()));
     this.step.set(1);
     this.dropHold();
     scrollToSelection();
@@ -424,6 +427,16 @@ export class BookingStore {
     this.step.set(1);
     scrollToSelection();
   }
+}
+
+/** Explains which tables filled up and how many seats are left there. */
+function tooFullMessage(tables: TableSeats[], halls: string[]): string {
+  const parts = tables.map(
+    (t) =>
+      `an ${halls[t.hall]} · Tisch ${t.table} ${t.qty === 0 ? 'ist kein Platz mehr' : t.qty === 1 ? 'ist nur noch 1 Platz' : `sind nur noch ${t.qty} Plätze`} frei`,
+  );
+  const text = parts.length ? joinGerman(parts) : 'an einem Tisch sind nicht mehr genug Plätze frei';
+  return `Oh, jemand war gerade eine Sekunde schneller! ${text[0].toUpperCase()}${text.slice(1)} – wir haben deine Auswahl angepasst, bitte prüfe sie.`;
 }
 
 /** `A`, `A und B`, `A, B und C`. */

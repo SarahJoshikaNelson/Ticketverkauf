@@ -8,7 +8,7 @@ import {
   Inventory,
   Order,
   PaymentMethod,
-  Seat,
+  TableSeats,
   User,
 } from './models';
 
@@ -27,7 +27,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
-    readonly seats: Seat[] = [],
+    /** On `SEAT_TAKEN`: the tables with too few free seats, `qty` = seats still free there. */
+    readonly tables: TableSeats[] = [],
   ) {
     super(message);
   }
@@ -40,7 +41,7 @@ export class ApiError extends Error {
         err.status,
         body.code ?? 'HTTP_' + err.status,
         body.message ?? err.message,
-        body.seats ?? [],
+        body.tables ?? [],
       );
     }
     return new ApiError(0, 'UNKNOWN', String(err));
@@ -78,13 +79,16 @@ export class ApiService {
     );
   }
 
-  /** Holds the seats for this browser session (10 minutes). 409 `SEAT_TAKEN` names the lost seats. */
-  holdSeats(seats: Seat[]): Promise<{ seats: Seat[]; holdExpiresAt: string }> {
+  /**
+   * Holds seats at the chosen tables for this browser session (10 minutes); the server assigns
+   * them. 409 `SEAT_TAKEN` names the tables that are too full.
+   */
+  holdSeats(tables: TableSeats[]): Promise<{ tables: TableSeats[]; holdExpiresAt: string }> {
     return this.call(
       firstValueFrom(
-        this.http.post<{ seats: Seat[]; holdExpiresAt: string }>(`${this.base}/seats/hold`, {
+        this.http.post<{ tables: TableSeats[]; holdExpiresAt: string }>(`${this.base}/seats/hold`, {
           clientToken: clientToken(),
-          seats,
+          tables,
         }),
       ),
     );

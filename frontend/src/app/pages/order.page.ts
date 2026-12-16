@@ -69,8 +69,8 @@ export interface OrderResult {
             <span class="eyebrow">Deine Reservierung</span>
             <h2 class="mono">{{ o.id }}</h2>
             <div class="summary-row"><span>{{ o.qty }} × {{ typeLabel(o.type) }}</span><span>{{ money(o.amount - o.printFee) }}</span></div>
-            @for (s of o.seats; track $index) {
-              <div class="summary-row"><span>{{ inventory.seatLabel(s) }}</span></div>
+            @for (label of inventory.seatLabels(o.seats); track $index) {
+              <div class="summary-row"><span>{{ label }}</span></div>
             }
             @if (o.printed) {
               <div class="summary-row"><span>{{ o.qty }} × gedruckte Ballkarte</span><span>{{ money(o.printFee) }}</span></div>
