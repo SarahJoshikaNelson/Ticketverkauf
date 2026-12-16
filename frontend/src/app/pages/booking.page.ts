@@ -13,10 +13,32 @@ import { availabilityView } from './availability';
 import { AvailabilityOverviewComponent } from './availability-overview.component';
 import { FloorPlanComponent, TableView } from './floor-plan.component';
 
+/** Size of the seat popup next to a table (desktop, width also in the styles), to keep it in the window. */
+const POPUP_WIDTH = 248;
+const POPUP_HEIGHT = 190;
+
 @Component({
   selector: 'ball-booking-page',
   imports: [HeaderComponent, FooterComponent, IconDirective, AvailabilityOverviewComponent, FloorPlanComponent],
-  host: { style: 'display: contents' },
+  host: {
+    style: 'display: contents',
+    '(document:click)': 'onDocumentClick($event)',
+    '(document:keydown.escape)': 'closePopup()',
+    '(window:resize)': 'closePopup()',
+    '(window:scroll)': 'onWindowScroll()',
+  },
+  styles: `
+    .seat-popup { position: fixed; z-index: 50; width: 248px; box-sizing: border-box; padding: 16px; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 30px rgba(60, 20, 30, 0.18); }
+    .seat-popup-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+    .seat-popup-head span, .seat-popup p { font-size: 0.8rem; color: var(--muted); }
+    .seat-popup p { margin: 4px 0 14px; }
+    .seat-popup .quantity { justify-content: space-between; }
+    .seat-popup .quantity span { flex: 1; }
+    .seat-popup .button { width: 100%; margin-top: 14px; }
+    @media (max-width: 650px) {
+      .seat-popup { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; border-radius: 14px 14px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    }
+  `,
   template: `
     <ball-header active="tickets" />
     @if (!ready()) {
@@ -63,9 +85,6 @@ import { FloorPlanComponent, TableView } from './floor-plan.component';
                       <ball-floor-plan [tables]="inventory.tables(d().hall)" [table]="tableView" (pickTable)="pickTable($event)" />
                       <div class="seat-legend"><span><i></i>Frei</span><span><i class="selected"></i>Deine Auswahl</span><span><i class="occupied"></i>Belegt</span></div>
                     </div>
-                    @if (activeTable(); as t) {
-                      <div class="quantity-row"><span>{{ inventory.halls()[d().hall] }} · Tisch {{ t }}: Wie viele Plätze?</span><div class="quantity"><button (click)="booking.changeTableSeats(t, -1)" aria-label="Ein Platz weniger" [disabled]="booking.seatsAt(t) === 0">−</button><span aria-live="polite">{{ booking.seatsAt(t) }}</span><button (click)="booking.changeTableSeats(t, 1)" aria-label="Ein Platz mehr" [disabled]="booking.seatsAt(t) >= inventory.freeAt(d().hall, t) || booking.quantity() >= inventory.maxPerOrder()">+</button></div></div>
-                    }
                     <p class="note-line"><svg ballIcon="info"></svg> Wähle einen Tisch und die Anzahl der Plätze – bis zu {{ inventory.maxPerOrder() }} pro Buchung, auch an mehreren Tischen. Die Plätze am Tisch werden dir zugeteilt.</p>
                   }
                 </section>
@@ -149,6 +168,15 @@ import { FloorPlanComponent, TableView } from './floor-plan.component';
           </aside>
         </div>
       </main>
+      <!-- Outside the step panel: its animation transform would pin position:fixed to the panel. -->
+      @if (popup(); as p) {
+        <div class="seat-popup" role="dialog" [attr.aria-label]="'Plätze an Tisch ' + p.table" [style.left.px]="p.x" [style.top.px]="p.y">
+          <div class="seat-popup-head"><strong>Tisch {{ p.table }}</strong><span>{{ inventory.halls()[d().hall] }}</span></div>
+          <p>Noch {{ inventory.freeAt(d().hall, p.table) - booking.seatsAt(p.table) }} von {{ tableSize(p.table) }} Plätzen frei</p>
+          <div class="quantity"><button (click)="booking.changeTableSeats(p.table, -1)" aria-label="Ein Platz weniger" [disabled]="booking.seatsAt(p.table) === 0">−</button><span aria-live="polite">{{ booking.seatsAt(p.table) }} {{ booking.seatsAt(p.table) === 1 ? 'Platz' : 'Plätze' }}</span><button class="seat-popup-more" (click)="booking.changeTableSeats(p.table, 1)" aria-label="Ein Platz mehr" [disabled]="booking.seatsAt(p.table) >= inventory.freeAt(d().hall, p.table) || booking.quantity() >= inventory.maxPerOrder()">+</button></div>
+          <button class="button" (click)="closePopup()">Fertig</button>
+        </div>
+      }
     }
     <ball-footer />
   `,
@@ -181,17 +209,41 @@ export class BookingPage {
     inject(DestroyRef).onDestroy(() => clearInterval(poll));
   }
 
-  private readonly picked = signal<{ hall: number; table: number } | null>(null);
-  /** Table whose seat counter is shown below the plan, if it is in the hall shown. */
-  readonly activeTable = computed(() => {
+  private readonly picked = signal<{ hall: number; table: number; x: number; y: number } | null>(null);
+  /** The open seat popup (screen position on desktop), if its table is in the hall shown. */
+  readonly popup = computed(() => {
     const p = this.picked();
-    return p && p.hall === this.d().hall ? p.table : null;
+    return p && p.hall === this.d().hall ? p : null;
   });
 
-  /** Opens the table's counter; a table without seats chosen yet gets its first seat right away. */
-  pickTable(table: number): void {
-    this.picked.set({ hall: this.d().hall, table });
-    if (this.booking.seatsAt(table) === 0) this.booking.changeTableSeats(table, 1);
+  /** Opens the seat popup next to the clicked table (a second click on it closes it). */
+  pickTable({ table, anchor }: { table: number; anchor: HTMLElement }): void {
+    if (this.popup()?.table === table) return this.closePopup();
+    const r = anchor.getBoundingClientRect();
+    const fitsRight = r.right + 8 + POPUP_WIDTH <= window.innerWidth - 8;
+    const x = fitsRight ? r.right + 8 : Math.max(8, r.left - 8 - POPUP_WIDTH);
+    const y = Math.max(8, Math.min(r.top, window.innerHeight - POPUP_HEIGHT - 8));
+    this.picked.set({ hall: this.d().hall, table, x, y });
+    setTimeout(() => document.querySelector<HTMLElement>('.seat-popup-more')?.focus({ preventScroll: true }));
+  }
+
+  closePopup(): void {
+    this.picked.set(null);
+  }
+
+  /** Clicks outside the popup and outside the tables close it. */
+  onDocumentClick(event: MouseEvent): void {
+    if (this.picked() && !(event.target as Element).closest?.('.seat-popup, button.fp-body')) this.closePopup();
+  }
+
+  /** On desktop the popup is pinned next to its table, so scrolling the page closes it. */
+  onWindowScroll(): void {
+    if (this.picked() && !window.matchMedia('(max-width: 650px)').matches) this.closePopup();
+  }
+
+  tableSize(table: number): number {
+    const t = this.inventory.tables(this.d().hall).find((x) => x.number === table);
+    return t ? seatCount(t) : 0;
   }
 
   readonly tableView = (t: TableLayout): TableView => {
@@ -202,7 +254,7 @@ export class BookingPage {
     return {
       taken: this.inventory.occupiedAt(hall, t.number),
       selected,
-      active: this.activeTable() === t.number,
+      active: this.popup()?.table === t.number,
       disabled: free === 0 && selected === 0,
       label: `${this.inventory.halls()[hall]}, Tisch ${t.number}: ${free} von ${seatCount(t)} Plätzen frei${state}`,
     };

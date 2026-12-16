@@ -197,7 +197,7 @@ const MARGIN = 0.5;
                 [attr.aria-pressed]="tv.active"
                 [attr.aria-label]="tv.label"
                 [attr.title]="tv.label"
-                (click)="pickTable.emit(p.t.number)"
+                (click)="pickTable.emit({ table: p.t.number, anchor: $any($event.currentTarget) })"
               >
                 <span>{{ p.t.number }}</span>
               </button>
@@ -215,7 +215,9 @@ const MARGIN = 0.5;
               @if (tv) {
                 <span
                   class="fp-chair"
-                  [class]="s.n <= tv.taken ? 'taken' : s.n <= tv.taken + tv.selected ? 'selected' : 'free'"
+                  [class]="
+                    s.n <= tv.taken ? 'taken' : s.n <= tv.taken + tv.selected ? 'selected' : 'free'
+                  "
                   [style]="{ '--x': s.x, '--y': s.y }"
                   aria-hidden="true"
                 ></span>
@@ -252,7 +254,8 @@ export class FloorPlanComponent {
   readonly seat = input<(table: number, seat: number) => SeatView>();
   readonly pick = output<{ table: number; seat: number }>();
   readonly table = input<(t: TableLayout) => TableView>();
-  readonly pickTable = output<number>();
+  /** A table was clicked; `anchor` is its button, to place a popup next to it. */
+  readonly pickTable = output<{ table: number; anchor: HTMLElement }>();
 
   readonly plan = computed(() => {
     const placed = this.tables().map(place);
