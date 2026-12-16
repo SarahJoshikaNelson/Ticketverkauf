@@ -10,6 +10,7 @@ import {
   ticketCounts,
   typeLabel,
 } from '../core/format';
+import { HALL_OUTLINES } from '../core/hall-outlines';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
 import { Order, OrderStatus } from '../core/models';
@@ -105,7 +106,7 @@ type SeatState = { order: Order; status: OrderStatus };
                   }
                 </div>
                 <div class="hall-plan">
-                  <ball-floor-plan [tables]="inventory.tables(hall())" [seat]="seatView" (pick)="openSeat($event.table, $event.seat)" />
+                  <ball-floor-plan [tables]="inventory.tables(hall())" [outline]="outlines[inventory.halls()[hall()]]" [seat]="seatView" (pick)="openSeat($event.table, $event.seat)" />
                   <div class="seat-legend"><span><i></i>Frei</span><span><i class="s-email"></i>Reserviert (E-Mail unbestätigt)</span><span><i class="s-payment"></i>Gebucht, Zahlung offen</span><span><i class="s-paid"></i>Bezahlt</span></div>
                 </div>
               </section>
@@ -175,6 +176,7 @@ export class AdminPage {
   private readonly reloaded = signal(false);
   readonly ready = computed(() => (this.loaded() || this.reloaded()) && this.inventory.data() !== null);
   readonly hall = signal(0);
+  readonly outlines = HALL_OUTLINES;
 
   readonly tabs: { id: AdminTab; icon: string; label: string }[] = [
     { id: 'overview', icon: 'chart', label: 'Übersicht' },

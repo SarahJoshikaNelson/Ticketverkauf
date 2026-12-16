@@ -2,6 +2,7 @@ import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { BookingStore } from '../core/booking.store';
 import { ConfigStore } from '../core/config.store';
 import { money, typeLabel } from '../core/format';
+import { HALL_OUTLINES } from '../core/hall-outlines';
 import { InventoryStore, seatCount } from '../core/inventory.store';
 import { TableLayout } from '../core/models';
 import { ModalService } from '../core/modal.service';
@@ -97,7 +98,7 @@ const POPUP_HEIGHT = 190;
                     </div>
                     <p class="hall-availability" role="status">{{ inventory.halls()[d().hall] }}: <strong>{{ inventory.remaining('seated', d().hall) }} von {{ inventory.capacity(d().hall) }} Sitzplätzen</strong> noch verfügbar.</p>
                     <div class="hall-plan">
-                      <ball-floor-plan [tables]="hallTables()" [table]="tableView" [map]="mobile()" (pickTable)="pickTable($event)" />
+                      <ball-floor-plan [tables]="hallTables()" [outline]="outlines[inventory.halls()[d().hall]]" [table]="tableView" [map]="mobile()" (pickTable)="pickTable($event)" />
                       <div class="seat-legend"><span><i></i>Frei</span><span><i class="selected"></i>Deine Auswahl</span><span><i class="occupied"></i>Belegt</span></div>
                     </div>
                     <p class="note-line"><svg ballIcon="info"></svg> Wähle einen Tisch und die Anzahl der Plätze – bis zu {{ inventory.maxPerOrder() }} pro Buchung, auch an mehreren Tischen. Die Plätze am Tisch werden dir zugeteilt.</p>
@@ -242,6 +243,7 @@ export class BookingPage {
   /** Phones: the plan is a map (drag and pinch) and the popup is a sheet at the bottom. */
   readonly mobile = signal(window.matchMedia('(max-width: 650px)').matches);
   readonly hallTables = computed(() => this.inventory.tables(this.d().hall));
+  readonly outlines = HALL_OUTLINES;
 
   private readonly picked = signal<{ hall: number; table: number; x: number; y: number } | null>(null);
   /** The open seat popup (screen position on desktop), if its table is in the hall shown. */

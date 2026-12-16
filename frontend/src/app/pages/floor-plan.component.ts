@@ -1,5 +1,6 @@
 import Panzoom, { PanzoomObject } from '@panzoom/panzoom';
 import { Component, ElementRef, computed, effect, input, output, viewChild } from '@angular/core';
+import { HallOutline } from '../core/hall-outlines';
 import { TableLayout } from '../core/models';
 
 /** A pointer that moved further than this (px) between press and release was a drag, not a tap. */
@@ -35,6 +36,9 @@ interface PlacedTable {
   top: number;
   w: number;
   h: number;
+  /** Offset of the table body inside its box (1 where that side has chairs, else 0). */
+  bodyX: number;
+  bodyY: number;
   bodyW: number;
   bodyH: number;
   seats: PlacedSeat[];
@@ -79,6 +83,40 @@ const MARGIN = 0.5;
       width: calc(var(--fp-w) * var(--u));
       height: calc(var(--fp-h) * var(--u));
     }
+    /* Walls, doors and hints behind the tables (venue plans). */
+    .fp-walls {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      pointer-events: none;
+    }
+    .fp-walls polygon {
+      fill: #fbf8f8;
+      stroke: var(--ink);
+      stroke-width: 0.18;
+      stroke-linejoin: round;
+    }
+    .fp-walls .door,
+    .fp-walls .gap {
+      stroke: #fbf8f8;
+      stroke-width: 0.4;
+    }
+    .fp-walls .balustrade {
+      stroke: #a47880;
+      stroke-width: 0.1;
+      stroke-dasharray: 0.45 0.3;
+    }
+    .fp-walls rect {
+      fill: #ece4e6;
+      stroke: #c9bcc0;
+      stroke-width: 0.08;
+    }
+    .fp-walls text {
+      font-size: 0.75px;
+      fill: var(--muted);
+    }
     .fp-table {
       position: absolute;
       left: calc(var(--x) * var(--u));
@@ -89,8 +127,8 @@ const MARGIN = 0.5;
     }
     .fp-body {
       position: absolute;
-      left: var(--u);
-      top: var(--u);
+      left: calc(var(--bx) * var(--u));
+      top: calc(var(--by) * var(--u));
       width: calc(var(--bw) * var(--u));
       height: calc(var(--bh) * var(--u));
       box-sizing: border-box;
@@ -102,7 +140,11 @@ const MARGIN = 0.5;
       overflow: hidden;
     }
     .fp-body span {
-      font-size: max(9px, calc(var(--u) * 0.5));
+      /* Readable, but never larger than the (possibly one seat narrow) table body. */
+      font-size: max(
+        8px,
+        min(calc(var(--u) * 0.5), calc(min(var(--bw), var(--bh)) * var(--u) * 0.7))
+      );
       font-weight: bold;
       line-height: 1;
       white-space: nowrap;
@@ -244,6 +286,54 @@ const MARGIN = 0.5;
     <div class="fp-map" [class.on]="map()">
       <div #box class="floor-scroll" [class.fit]="!!table()">
         <div #planEl class="floor-plan" [style]="{ '--fp-w': plan().w, '--fp-h': plan().h }">
+          @if (outline(); as o) {
+            <svg
+              class="fp-walls"
+              [attr.viewBox]="plan().x0 + ' ' + plan().y0 + ' ' + plan().w + ' ' + plan().h"
+              aria-hidden="true"
+            >
+              <polygon [attr.points]="wallPoints(o)" />
+              @for (b of o.blocks ?? []; track $index) {
+                <rect
+                  [attr.x]="b.x"
+                  [attr.y]="b.y"
+                  [attr.width]="b.w"
+                  [attr.height]="b.h"
+                  [attr.rx]="b.round ? 1 : 0.1"
+                />
+              }
+              @for (d of o.doors ?? []; track $index) {
+                <line
+                  class="door"
+                  [attr.x1]="d[0]"
+                  [attr.y1]="d[1]"
+                  [attr.x2]="d[2]"
+                  [attr.y2]="d[3]"
+                />
+              }
+              @for (b of o.balustrades ?? []; track $index) {
+                <line
+                  class="gap"
+                  [attr.x1]="b[0]"
+                  [attr.y1]="b[1]"
+                  [attr.x2]="b[2]"
+                  [attr.y2]="b[3]"
+                />
+                <line
+                  class="balustrade"
+                  [attr.x1]="b[0]"
+                  [attr.y1]="b[1]"
+                  [attr.x2]="b[2]"
+                  [attr.y2]="b[3]"
+                />
+              }
+              @for (l of o.labels ?? []; track $index) {
+                <text [attr.x]="l.x" [attr.y]="l.y" [attr.text-anchor]="l.anchor ?? 'middle'">
+                  {{ l.text }}
+                </text>
+              }
+            </svg>
+          }
           @for (p of plan().tables; track p.t.number) {
             @let tv = p.t.sellable ? table()?.(p.t) : undefined;
             <div
@@ -263,7 +353,7 @@ const MARGIN = 0.5;
                 class="fp-body"
                 [class.tall]="p.bodyH > p.bodyW * 2"
                 [class.active]="tv?.active"
-                [style]="{ '--bw': p.bodyW, '--bh': p.bodyH }"
+                [style]="{ '--bx': p.bodyX, '--by': p.bodyY, '--bw': p.bodyW, '--bh': p.bodyH }"
                 [attr.title]="tv ? null : tableName(p.t)"
               >
                 <span>{{ tv ? p.t.number : (p.t.label ?? p.t.number) }}</span>
@@ -345,6 +435,8 @@ export class FloorPlanComponent {
   readonly table = input<(t: TableLayout) => TableView>();
   /** A table was clicked; `anchor` is its button, to place a popup next to it. */
   readonly pickTable = output<{ table: number; anchor: HTMLElement }>();
+  /** Walls, doors and hints of the hall (drawn behind the tables), if known. */
+  readonly outline = input<HallOutline>();
   /** Phones: the plan is a map in a fixed box (drag to move, pinch to zoom, up to 5×). */
   readonly map = input(false);
 
@@ -392,41 +484,65 @@ export class FloorPlanComponent {
 
   readonly plan = computed(() => {
     const placed = this.tables().map(place);
-    if (!placed.length) return { w: 0, h: 0, tables: [] as PlacedTable[] };
-    // Bounding box of every table (rotated ones included), so the plan starts at the margin.
+    if (!placed.length) return { x0: 0, y0: 0, w: 0, h: 0, tables: [] as PlacedTable[] };
+    // Bounding box of every table (rotated ones included) and of the walls and hints, so the
+    // plan starts at the margin.
     const boxes = placed.map((p) => {
       const rad = (p.t.rotation * Math.PI) / 180;
       const rw = Math.abs(p.w * Math.cos(rad)) + Math.abs(p.h * Math.sin(rad));
       const rh = Math.abs(p.w * Math.sin(rad)) + Math.abs(p.h * Math.cos(rad));
-      return { x0: p.t.x - rw / 2, y0: p.t.y - rh / 2, x1: p.t.x + rw / 2, y1: p.t.y + rh / 2 };
+      const cx = p.left + p.w / 2;
+      const cy = p.top + p.h / 2;
+      return { x0: cx - rw / 2, y0: cy - rh / 2, x1: cx + rw / 2, y1: cy + rh / 2 };
     });
+    const o = this.outline();
+    for (const [x, y] of o?.walls ?? []) boxes.push({ x0: x, y0: y, x1: x, y1: y });
+    for (const l of o?.labels ?? []) {
+      const len = l.text.length * 0.42; // approximate text width at font-size 0.75
+      const from = l.anchor === 'start' ? l.x : l.anchor === 'end' ? l.x - len : l.x - len / 2;
+      boxes.push({ x0: from, y0: l.y - 0.7, x1: from + len, y1: l.y + 0.2 });
+    }
     const x0 = Math.min(...boxes.map((b) => b.x0)) - MARGIN;
     const y0 = Math.min(...boxes.map((b) => b.y0)) - MARGIN;
     return {
+      x0,
+      y0,
       w: Math.max(...boxes.map((b) => b.x1)) + MARGIN - x0,
       h: Math.max(...boxes.map((b) => b.y1)) + MARGIN - y0,
       tables: placed.map((p) => ({ ...p, left: p.left - x0, top: p.top - y0 })),
     };
   });
 
+  wallPoints(o: HallOutline): string {
+    return o.walls.map(([x, y]) => `${x},${y}`).join(' ');
+  }
+
   tableName(t: TableLayout): string {
     return t.label ?? `Tisch ${t.number}`;
   }
 }
 
-/** Table box (body plus a one-seat ring) around its centre, and seat centres inside that box. */
+/**
+ * Table box: the body centred on the table's position, plus one seat width on each side that has
+ * chairs. Seat centres are relative to that box.
+ */
 function place(t: TableLayout): PlacedTable {
   const bodyW = Math.max(t.top, t.bottom, 1);
   const bodyH = Math.max(t.left, t.right, 1);
-  const w = bodyW + 2;
-  const h = bodyH + 2;
-  const along = (len: number, count: number, i: number) => 1 + (len * (i + 0.5)) / count;
+  const bodyX = t.left > 0 ? 1 : 0;
+  const bodyY = t.top > 0 ? 1 : 0;
+  const w = bodyX + bodyW + (t.right > 0 ? 1 : 0);
+  const h = bodyY + bodyH + (t.bottom > 0 ? 1 : 0);
+  const alongX = (count: number, i: number) => bodyX + (bodyW * (i + 0.5)) / count;
+  const alongY = (count: number, i: number) => bodyY + (bodyH * (i + 0.5)) / count;
   const seats: PlacedSeat[] = [];
   let n = 1;
-  for (let i = 0; i < t.top; i++) seats.push({ n: n++, x: along(bodyW, t.top, i), y: 0.5 });
-  for (let i = 0; i < t.right; i++) seats.push({ n: n++, x: w - 0.5, y: along(bodyH, t.right, i) });
+  for (let i = 0; i < t.top; i++) seats.push({ n: n++, x: alongX(t.top, i), y: 0.5 });
+  for (let i = 0; i < t.right; i++) seats.push({ n: n++, x: w - 0.5, y: alongY(t.right, i) });
   for (let i = t.bottom - 1; i >= 0; i--)
-    seats.push({ n: n++, x: along(bodyW, t.bottom, i), y: h - 0.5 });
-  for (let i = t.left - 1; i >= 0; i--) seats.push({ n: n++, x: 0.5, y: along(bodyH, t.left, i) });
-  return { t, left: t.x - w / 2, top: t.y - h / 2, w, h, bodyW, bodyH, seats };
+    seats.push({ n: n++, x: alongX(t.bottom, i), y: h - 0.5 });
+  for (let i = t.left - 1; i >= 0; i--) seats.push({ n: n++, x: 0.5, y: alongY(t.left, i) });
+  const left = t.x - bodyW / 2 - bodyX;
+  const top = t.y - bodyH / 2 - bodyY;
+  return { t, left, top, w, h, bodyX, bodyY, bodyW, bodyH, seats };
 }
