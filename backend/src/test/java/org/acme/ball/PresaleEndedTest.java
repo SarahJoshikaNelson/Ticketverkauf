@@ -36,12 +36,12 @@ class PresaleEndedTest {
         given().get("/api/config").then().body("presaleStatus", equalTo("ENDED"))
             .body("presaleEnd", equalTo("2020-02-01T00:00:00+01:00"));
         given().contentType(ContentType.JSON)
-            .body(Map.of("clientToken", "spaet-000-0000-0000-000000000001", "seats", List.of(Map.of("hall", 0, "table", 1, "seat", 1))))
+            .body(Map.of("clientToken", "spaet-000-0000-0000-000000000001", "tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1))))
             .post("/api/seats/hold").then().statusCode(403).body("code", equalTo("PRESALE_ENDED"))
             .body("message", equalTo("Der Online-Vorverkauf ist bereits geschlossen."));
         given().contentType(ContentType.JSON)
             .body(Map.of("name", "Spät", "email", "spaet@example.invalid", "mode", "guest", "type", "standing",
-                "qty", 1, "seats", List.of(), "consent", true, "printed", false))
+                "qty", 1, "tables", List.of(), "consent", true, "printed", false))
             .post("/api/orders").then().statusCode(403).body("code", equalTo("PRESALE_ENDED"));
     }
 }

@@ -16,7 +16,7 @@ import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.CreateOrderRequest;
 import org.acme.ball.dto.OrderDto;
 import org.acme.ball.dto.PaymentDto;
-import org.acme.ball.dto.SeatDto;
+import org.acme.ball.dto.TableSeatsDto;
 import org.acme.ball.entity.AppUser;
 import org.acme.ball.entity.BookingMode;
 import org.acme.ball.entity.OrderStatus;
@@ -129,11 +129,12 @@ public class OrderService {
         }
         AppUser user = req.mode() == BookingMode.STUDENT ? auth.requireLoggedIn(email) : null;
         int max = config.maxPerOrder();
-        int qty = req.type() == TicketType.STANDING ? req.qty() : req.seats() == null ? 0 : req.seats().size();
+        int qty = req.type() == TicketType.STANDING ? req.qty()
+            : req.tables() == null ? 0 : req.tables().stream().mapToInt(TableSeatsDto::qty).sum();
         if (qty < 1 || qty > max) {
             throw req.type() == TicketType.STANDING
                 ? ApiException.badRequest("INVALID_QUANTITY", "Pro Buchung sind 1 bis %d Tickets möglich.".formatted(max))
-                : ApiException.badRequest("INVALID_SEATS", "Bitte wähle 1 bis %d gültige Sitzplätze.".formatted(max));
+                : ApiException.badRequest("INVALID_SEATS", "Bitte wähle 1 bis %d Plätze an gültigen Tischen.".formatted(max));
         }
 
         // Lock order (see SeatService): the category row first. For seated orders this is the seat
@@ -157,15 +158,9 @@ public class OrderService {
             }
         } else {
             seats.releaseExpired(now);
-            // Row-locked in ascending seat id, whatever order the guest picked them in; checked
-            // only after the locks are held.
-            locked = seats.lockRequested(req.seats());
-            // The session's own holds count as free: the hold becomes this order's reservation.
-            List<SeatDto> taken = seats.unavailable(locked, req.clientToken(), now);
-            if (!taken.isEmpty()) {
-                throw new ApiException(409, "SEAT_TAKEN",
-                    "Ein Platz ist inzwischen belegt. Bitte prüfe deine Auswahl.", taken);
-            }
+            // The server assigns the seats under their row locks. The session's own holds count as
+            // free and are preferred, so the hold becomes this order's reservation.
+            locked = seats.allocate(req.tables(), req.clientToken(), now);
         }
 
         TicketOrder order = new TicketOrder();

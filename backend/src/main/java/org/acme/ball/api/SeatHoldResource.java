@@ -19,11 +19,11 @@ public class SeatHoldResource {
         this.seats = seats;
     }
 
-    /** 200 with the held seats and the end of the hold; 409 {@code SEAT_TAKEN} with the affected seats. */
+    /** 200 with the held seats per table and the end of the hold; 409 {@code SEAT_TAKEN} with the tables that are too full. */
     @POST
     @Path("/hold")
     public SeatHoldDto hold(SeatHoldRequest request) {
-        return seats.hold(request == null ? null : request.seats(), request == null ? null : request.clientToken(),
+        return seats.hold(request == null ? null : request.tables(), request == null ? null : request.clientToken(),
             Instant.now());
     }
 

@@ -14,7 +14,7 @@ public class ApiExceptionMapper {
 
     @ServerExceptionMapper
     public Response map(ApiException e) {
-        Response.ResponseBuilder response = Response.status(e.status).entity(new ErrorDto(e.code, e.getMessage(), e.seats));
+        Response.ResponseBuilder response = Response.status(e.status).entity(new ErrorDto(e.code, e.getMessage(), e.tables));
         if (e.retryAfterSeconds != null) {
             response.header("Retry-After", e.retryAfterSeconds);
         }
