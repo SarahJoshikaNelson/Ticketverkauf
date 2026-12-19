@@ -10,7 +10,7 @@ import { PaymentMethod, User } from './core/models';
 import { SessionService } from './core/session.service';
 import { ToastService } from './core/toast.service';
 import { IconDirective } from './layout/icon.directive';
-import { MEMORIES } from './pages/memories';
+import { MEMORIES, PHOTO_CREDIT } from './pages/memories';
 import { StatusBadgeComponent } from './pages/status-badge.component';
 
 /**
@@ -58,11 +58,12 @@ import { StatusBadgeComponent } from './pages/status-badge.component';
                   <h3>Veranstalter</h3>
                   <p>Maturaballkomitee der HTL Leonding. Die <a href="https://www.htl-leonding.at/" target="_blank" rel="noopener noreferrer" class="text-link">Schulhomepage</a> ist extern verlinkt.</p>
                   <h3>Eigene Gestaltung</h3>
-                  <p>Fahrzeugmotiv und Ballillustrationen sind eigene SVG-Grafiken. Das Fahrzeug trägt kein Markenlogo. Das bereitgestellte Moodboard dient als Stilreferenz; dessen Fahrzeugfoto und Schriftdateien wurden nicht übernommen.</p>
+                  <p>Das Fahrzeugmotiv ist eine eigene SVG-Grafik. Das Fahrzeug trägt kein Markenlogo. Das bereitgestellte Moodboard dient als Stilreferenz; dessen Fahrzeugfoto und Schriftdateien wurden nicht übernommen.</p>
                   <h3>Schriften</h3>
                   <p>Anton und Poppins werden lokal eingebunden. Beide stehen unter der SIL Open Font License 1.1. <a href="assets/Anton-OFL.txt" target="_blank" rel="noopener" class="text-link">Lizenz Anton</a> · <a href="assets/Poppins-OFL.txt" target="_blank" rel="noopener" class="text-link">Lizenz Poppins</a>. Die geschwungenen Akzente verwenden Telma von Fontshare unter der <a href="assets/Telma-FFL.txt" target="_blank" rel="noopener" class="text-link">ITF Free Font License</a>.</p>
                   <h3>Ballfotos &amp; Namen</h3>
-                  <p>Es werden keine echten Fotos des letzten Balls verwendet. Vor dem Einsetzen sind die Nutzungsrechte, Bildnachweise und die erforderlichen Freigaben für Personenaufnahmen zu klären. Der Titel „CARS“ wird ausschließlich typografisch im Automobil-Thema eingesetzt; es werden keine Filmfiguren, Filmlogos oder Fahrzeugmarken verwendet. Die finale Titel- und Veranstalterfreigabe steht noch aus.</p>
+                  <p>Fotos vom Maturaball der HTL Leonding am 6. März 2026 © {{ photoCredit }}</p>
+                  <p>Der Titel „CARS“ wird ausschließlich typografisch im Automobil-Thema eingesetzt; es werden keine Filmfiguren, Filmlogos oder Fahrzeugmarken verwendet. Die finale Titel- und Veranstalterfreigabe steht noch aus.</p>
                 }
               </div>
             }
@@ -117,9 +118,14 @@ import { StatusBadgeComponent } from './pages/status-badge.component';
               }
             }
             @case ('memory') {
-              @let i = memoryIndex();
-              <h2 id="modal-title">{{ memories[i].title }}</h2><img class="lightbox-image" [src]="'assets/' + memories[i].file" alt="Eigene Ballillustration als Fotoplatzhalter"><p>Illustrationsvorschau · Hier folgt ein freigegebenes Foto des letzten Maturaballs mit Bildnachweis.</p>
-              <div style="display:flex;gap:10px"><button class="button light compact" (click)="modal.open({ kind: 'memory', index: (i + 2) % 3 })">Vorheriges Motiv</button><button class="button light compact" (click)="modal.open({ kind: 'memory', index: (i + 1) % 3 })">Nächstes Motiv</button></div>
+              @let photo = memories[st.index];
+              <h2 class="photo-title" id="modal-title">{{ photo.title }}</h2>
+              <img class="lightbox-image" [src]="photo.file" [alt]="photo.alt">
+              <p aria-live="polite">{{ photo.sub }} · © {{ photoCredit }}</p>
+              <div class="photo-controls">
+                <button class="button light compact" (click)="stepPhoto(-1)">Zurück</button>
+                <button class="button light compact" (click)="stepPhoto(1)">Weiter</button>
+              </div>
             }
           }
         </section>
@@ -139,6 +145,7 @@ export class ModalHostComponent {
 
   readonly busy = signal(false);
   readonly loginError = signal('');
+  readonly photoCredit = PHOTO_CREDIT;
   readonly memories = MEMORIES;
   readonly money = money;
   readonly typeLabel = typeLabel;
@@ -154,10 +161,17 @@ export class ModalHostComponent {
     const s = this.modal.state();
     return s?.kind === 'legal' ? s.tab : 'privacy';
   });
-  readonly memoryIndex = computed(() => {
-    const s = this.modal.state();
-    return s?.kind === 'memory' ? s.index : 0;
-  });
+
+  stepPhoto(step: -1 | 1) {
+    const state = this.modal.state();
+    if (state?.kind !== 'memory') return;
+    const photo = this.memories[state.index];
+    const start = state.albumOnly ? photo.albumStart : 0;
+    const count = state.albumOnly ? photo.albumSize : this.memories.length;
+    const index = start + ((state.index - start + step + count) % count);
+    this.modal.state.set({ ...state, index });
+  }
+
   readonly adminOrder = computed(() => {
     const s = this.modal.state();
     return s && 'id' in s ? this.admin.orders().find((o) => o.id === s.id) : undefined;
@@ -192,6 +206,13 @@ export class ModalHostComponent {
     if (event.key === 'Escape') {
       this.modal.close();
       return;
+    }
+    if (this.modal.state()?.kind === 'memory' && !event.altKey && !event.metaKey && !event.ctrlKey) {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        this.stepPhoto(event.key === 'ArrowLeft' ? -1 : 1);
+        return;
+      }
     }
     if (event.key !== 'Tab') return;
     const root = document.getElementById('modal-root');

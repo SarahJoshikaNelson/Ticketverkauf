@@ -8,12 +8,28 @@ import { FooterComponent } from '../layout/footer.component';
 import { HeaderComponent } from '../layout/header.component';
 import { IconDirective } from '../layout/icon.directive';
 import { availabilityView } from './availability';
-import { MEMORIES } from './memories';
+import { FEATURED, PHOTO_CREDIT } from './memories';
 
 @Component({
   selector: 'ball-home-page',
   imports: [HeaderComponent, FooterComponent, IconDirective],
   host: { style: 'display: contents' },
+  styles: `
+    .ticket-card .ticket-availability {
+      margin: 10px 0 0;
+      font-size: .875rem;
+      line-height: 1.4;
+      font-weight: 500;
+      color: var(--primary);
+    }
+    .ticket-card .ticket-availability b {
+      font-size: 1.125rem;
+      font-weight: 700;
+    }
+    .ticket-card .ticket-availability.sold-out {
+      color: var(--red);
+    }
+  `,
   template: `
     <ball-header active="home" />
     <main id="main">
@@ -22,7 +38,7 @@ import { MEMORIES } from './memories';
           <p class="eyebrow">Der Maturaball der HTL Leonding</p>
           <h1 class="hero-title"><span class="cars">CARS</span><span class="main-title">5 Jahre auf<span>der Überholspur.</span></span></h1>
           <p class="hero-copy">Fünf Jahre Vollgas. Eine unvergessliche Nacht.<br>Feiern wir gemeinsam unsere Zielgerade.</p>
-          <div class="hero-buttons"><a class="button yellow" href="#tickets"><svg ballIcon="ticket"></svg> Jetzt Tickets sichern</a><a class="button outline" href="#gallery">Den letzten Ball entdecken</a></div>
+          <div class="hero-buttons"><a class="button yellow" href="#tickets"><svg ballIcon="ticket"></svg> Jetzt Tickets sichern</a><a class="button outline" href="#gallery">Rückblick Maturaball 2026</a></div>
           <div class="hero-stamp" aria-label="Fünf Jahre. Eine Nacht."><span>FÜNF JAHRE.</span><strong>EINE NACHT.</strong><span>UNSER FINALE.</span></div>
           <div class="racing-line"></div>
           <div class="hero-art"><img src="assets/grand-tourer.svg" alt="Markenfreier weißer Sportwagen"></div>
@@ -32,7 +48,7 @@ import { MEMORIES } from './memories';
       </section>
       <div class="checker" aria-hidden="true"></div>
       <section class="section container">
-        <div class="section-heading"><div><span class="eyebrow">Deine Eintrittskarte ins Finale</span><h2>Bereit für die <span class="serif">Zielgerade?</span></h2></div><p>Mittendrin auf der Tanzfläche oder mit festem Sitzplatz. Du entscheidest, wie du mit uns feierst.</p></div>
+        <div class="section-heading"><div><span class="eyebrow">Deine Eintrittskarte ins Finale</span><h2>Bereit für die <span class="serif">Zielgerade?</span></h2></div></div>
         @if (config.presaleMessage(); as msg) {
           <div class="notice presale-notice" role="status"><svg ballIcon="calendar"></svg> {{ msg }}</div>
         }
@@ -43,9 +59,8 @@ import { MEMORIES } from './memories';
                 <div>
                   <span class="ticket-icon"><svg [ballIcon]="type === 'seated' ? 'seat' : 'ticket'"></svg></span>
                   <h3>{{ type === 'seated' ? 'Sitzplatz-Ticket' : 'Standard-Ticket' }}</h3>
-                  <p>{{ type === 'seated' ? 'Dein reservierter Sitzplatz im Palais. Wähle Saal, Tisch und Platz direkt im Saalplan.' : 'Die ganze Nacht in Bewegung. Zugang zum Ball und freie Fahrt auf die Tanzfläche.' }}</p>
-                  <span class="ticket-availability" [class.sold-out]="a.remaining(type) === 0">@if (a.remaining(type) === 0) {Ausverkauft} @else {Noch <b>{{ a.count(type) }}</b> {{ a.unitLabel(type, a.remaining(type)) }} verfügbar}</span>
-                  <span class="badge">{{ type === 'seated' ? 'Inklusive frei wählbarem Sitzplatz' : 'Für alle, die mittendrin sein wollen' }}</span>
+                  <p>{{ type === 'seated' ? 'Balleintritt mit Sitzplatz nach Wahl.' : 'Balleintritt ohne Sitzplatz.' }}</p>
+                  <span class="ticket-availability" [class.sold-out]="a.remaining(type) === 0">@if (a.remaining(type) === 0) {Ausverkauft} @else {Noch <b>{{ a.count(type) }}</b> verfügbar}</span>
                 </div>
                 <div class="ticket-right">
                   <div class="price">{{ money(inventory.prices()[type]) }}<small>pro Person</small></div>
@@ -62,11 +77,11 @@ import { MEMORIES } from './memories';
         <div class="container section">
           <div class="section-heading"><div><span class="eyebrow">Ein Blick in den Rückspiegel</span><h2>Was für eine <span class="serif">Nacht.</span></h2></div><a class="text-link" href="#gallery">Zum Rückblick</a></div>
           <div class="memory-grid">
-            @for (m of memories; track m.file; let i = $index) {
-              <button class="memory-card" (click)="modal.open({ kind: 'memory', index: i })" [attr.aria-label]="m.title + ' – Illustrationsvorschau öffnen'"><img [src]="'assets/' + m.file" alt="Eigene Illustration eines festlichen Ballabends – kein Foto des letzten Balls" loading="lazy"><span class="memory-placeholder">Illustrationsvorschau</span><span class="memory-caption"><strong>{{ m.title }}</strong><small>{{ m.sub }}</small></span></button>
+            @for (m of memories; track m.file) {
+              <button class="memory-card" (click)="modal.open({ kind: 'memory', index: m.index })" [attr.aria-label]="m.title + ' öffnen – ' + m.alt"><img [src]="m.preview" [alt]="m.alt" loading="lazy"><span class="memory-caption"><strong>{{ m.title }}</strong></span></button>
             }
           </div>
-          <p class="note-line"><svg ballIcon="camera"></svg> Hier folgen freigegebene Fotos des letzten Maturaballs. Aktuell: eigene Illustrationen als Platzhalter.</p>
+          <p class="note-line"><svg ballIcon="camera"></svg> Maturaball vom 6. März 2026 · Fotos von {{ photoCredit }}</p>
         </div>
       </section>
       <section class="container closing"><div><span class="eyebrow">Gemeinsam bis zur Ziellinie</span><h2>Fünf Jahre, die <span class="serif">verbinden.</span></h2></div><div><p>Hinter diesem Abend steckt unser Jahrgang. Und hinter unserem Jahrgang eine Schule, die uns auf den Weg gebracht hat.</p><a class="text-link" href="https://www.htl-leonding.at/" target="_blank" rel="noopener noreferrer">Die HTL Leonding kennenlernen</a></div></section>
@@ -82,6 +97,7 @@ export class HomePage {
   readonly ready = computed(() => this.inventory.data() !== null);
   readonly a = availabilityView(this.inventory);
   readonly types = ['standing', 'seated'] as const;
-  readonly memories = MEMORIES;
+  readonly photoCredit = PHOTO_CREDIT;
+  readonly memories = FEATURED;
   readonly money = money;
 }
