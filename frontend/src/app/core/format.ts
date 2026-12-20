@@ -182,6 +182,7 @@ export function ordersCsv(orders: Order[], halls: string[]): string {
       'Bezahlt am',
       'Zahlungsart',
       'Ticket-Nummern',
+      'HTL-Schüler-Tickets',
     ],
     ...orders.map((o) => [
       o.id,
@@ -199,6 +200,7 @@ export function ordersCsv(orders: Order[], halls: string[]): string {
       o.paidAt ?? '',
       o.paymentMethod ? paymentMethodText[o.paymentMethod] : '',
       (o.tickets ?? []).map((t) => t.ticketNumber).join(' | '),
+      o.studentTickets ?? 0,
     ]),
   ];
   return '﻿' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n');

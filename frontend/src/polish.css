@@ -547,54 +547,6 @@ summary:focus-visible {
     color var(--dur) var(--ease-out);
 }
 
-/* ---- Admin login ------------------------------------------------------------------------------- */
-
-.admin-login {
-  background: #f6f0f1;
-  min-height: calc(100vh - 125px);
-  display: grid;
-  place-items: center;
-  padding: 56px 18px;
-}
-.admin-login-card {
-  width: min(100%, 400px);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 34px 32px 28px;
-  display: grid;
-  gap: 4px;
-  animation: enter var(--dur-slow) var(--ease-out) both;
-}
-.admin-login-card .eyebrow {
-  font-size: 0.75rem;
-}
-.admin-login-card h1 {
-  font-size: 2.2rem;
-  margin: 12px 0 6px;
-}
-.admin-login-card > p:not(.error) {
-  font-size: 0.875rem;
-  color: var(--muted);
-  margin: 0 0 14px;
-}
-.admin-login-card .notice {
-  margin: 0 0 14px;
-}
-.admin-login-card .field {
-  margin: 0;
-}
-.admin-login-card .error {
-  margin: 0;
-  min-height: 1.5em;
-}
-.admin-login-card .button {
-  margin-top: 6px;
-}
-.admin-login-card .text-link {
-  justify-self: center;
-  margin-top: 16px;
-}
 .admin-title-actions {
   display: flex;
   gap: 10px;
@@ -602,29 +554,7 @@ summary:focus-visible {
   align-items: center;
   justify-content: flex-end;
 }
-/* Remaining session time: quiet, fixed width so the ticking digits never move the buttons */
-.session-timer {
-  min-width: 17ch;
-  text-align: right;
-  font-size: 0.75rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  cursor: help;
-  transition: color var(--dur) var(--ease-out);
-}
-.session-timer.soon {
-  color: var(--red);
-  font-weight: 600;
-}
 @media (max-width: 650px) {
-  .admin-login {
-    padding: 32px 14px;
-    align-items: start;
-  }
-  .admin-login-card {
-    padding: 26px 20px 22px;
-  }
   .admin-title-actions {
     flex-direction: column;
     align-items: stretch;
@@ -632,10 +562,6 @@ summary:focus-visible {
   .admin-title-actions > .button {
     font-size: 0.75rem;
     padding: 9px 11px;
-  }
-  .session-timer {
-    text-align: left;
-    min-width: 0;
   }
 }
 
@@ -718,6 +644,250 @@ summary:focus-visible {
   color: #fff;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* ---- HTL student ticket ---------------------------------------------------------------------- */
+
+.choice .student-price {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ticket-card .student-price {
+  margin: 0 0 12px;
+  font-size: 0.875rem;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+.check-field.student-ticket {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-sunken);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Navbar: HTL login state ---------------------------------------------------------------- */
+
+.header-user span {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-menu .mobile-action {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+.mobile-menu .mobile-action:hover,
+.mobile-menu .mobile-action:focus-visible {
+  background: #ffffff10;
+}
+.mobile-menu .mobile-user {
+  padding: 6px 12px 0;
+  font-size: 0.8rem;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Booking summary: guest vs. HTL student ------------------------------------------------- */
+
+/* Summary: guest or student discount */
+.summary-mode {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 6px;
+  font-size: 0.875rem;
+  color: #efdee1;
+}
+.summary-mode strong {
+  color: var(--yellow);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Login choice dialog: guest | HTL account ----------------------------------------------- */
+
+.modal.split {
+  width: min(720px, 100%);
+}
+.login-choice {
+  align-items: stretch;
+}
+/* Each column: icon, title, text, and the button pinned to the bottom so both buttons line up */
+.modal .login-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  cursor: default;
+}
+.modal .login-option p {
+  flex: 1;
+  margin: 0 0 18px;
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+.modal .login-option .button {
+  margin-top: auto;
+}
+.modal .login-option:hover {
+  background: var(--surface);
+  border-color: var(--line);
+}
+@media (max-width: 650px) {
+  .modal .login-option {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .modal .login-option .icon {
+    margin-bottom: 10px;
+  }
+}
+
+/* ---- Login dialog: guest name + e-mail ------------------------------------------------------- */
+
+.guest-form {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+.guest-form .field {
+  margin: 0;
+}
+.modal .guest-login {
+  align-items: stretch;
+}
+/* What "Code per E-Mail senden" does, right under the button */
+.guest-hint {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  background: #f7f1d7;
+  border: 1px solid #e8daa4;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.guest-hint .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+.modal .guest-error {
+  padding-top: 0;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+.modal .guest-error:empty {
+  display: none;
+}
+
+/* ---- Login dialog: step 2, the code from the mail ---------------------------------------------- */
+
+.modal .code-intro {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  animation: enter var(--dur) var(--ease-out);
+}
+.guest-code-form {
+  display: grid;
+  gap: 12px;
+  animation: enter var(--dur) var(--ease-out);
+}
+.guest-code-form .field {
+  margin: 14px 0 0;
+}
+.field input.code-input {
+  font-size: 1.6rem;
+  font-weight: 600;
+  letter-spacing: 0.35em;
+  text-align: center;
+  padding: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.field input.code-input::placeholder {
+  color: #d9c9cd;
+}
+.field input.code-input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-top: 20px;
+}
+.code-actions .text-link {
+  margin: 0;
+  color: var(--primary);
+}
+.code-actions .text-link:disabled {
+  color: var(--muted);
+  border-bottom-color: transparent;
+  cursor: default;
+  font-variant-numeric: tabular-nums;
+}
+.modal .code-spam {
+  margin: 16px 0 0;
+  font-size: 0.75rem;
+}
+
+/* ---- Meine Tickets: e-mail code ------------------------------------------------------------------ */
+
+.code-panel {
+  max-width: 620px;
+}
+.code-panel h2 {
+  font-size: 1.6rem;
+}
+.code-panel > p {
+  font-size: 0.9rem;
+  margin: 0 0 16px;
+}
+.account-code-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.account-code-form .field {
+  margin: 0;
+  flex: 1 1 200px;
+  max-width: 260px;
+}
+.account-code-form .field input.code-input {
+  font-size: 1.25rem;
+  padding: 10px 12px;
+}
+.code-panel .error {
+  min-height: 1.5em;
+  margin: 8px 0 0;
 }
 
 .photo-pages {

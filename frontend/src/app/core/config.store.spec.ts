@@ -18,6 +18,8 @@ describe('ConfigStore', () => {
     presaleStatus: 'ACTIVE',
     supportEmail: 'hilfe@example.invalid',
     paymentDeadlineDays: 7,
+    keycloakIssuer: 'https://auth-dev.htl-leonding.ac.at/realms/htl-leonding',
+    keycloakClientId: 'maturaball-ticketverwaltung-frontend',
   };
 
   beforeEach(() => {

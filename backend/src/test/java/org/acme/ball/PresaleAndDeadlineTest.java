@@ -66,7 +66,7 @@ class PresaleAndDeadlineTest {
     void configTellsTheFrontendAboutPresaleSupportAndDeadline() {
         given().get("/api/config").then().statusCode(200)
             .body("presaleStatus", equalTo("ACTIVE"))
-            .body("presaleStart", nullValue())
+            .body("presaleStart", equalTo("2020-01-01T00:00:00+01:00"))
             .body("supportEmail", equalTo("nelsonsarahjoshika@gmail.com"))
             .body("paymentDeadlineDays", equalTo(7));
     }

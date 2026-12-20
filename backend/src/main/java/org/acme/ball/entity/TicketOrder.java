@@ -37,6 +37,20 @@ public class TicketOrder extends PanacheEntityBase {
     @Column(nullable = false, unique = true, length = 20)
     public String code;
 
+    /**
+     * Secret for public access to this order (order page, QR codes, e-mail links, "Meine Tickets" in
+     * the buyer's browser). The booking number alone is not enough to read an order.
+     */
+    @Column(name = "access_token", nullable = false, unique = true, length = 36)
+    public String accessToken;
+
+    /**
+     * Secret that only travels in the confirmation e-mail ({@code &k=}), never to the browser that
+     * placed the order. Clicking the link proves the guest owns the address ("Meine Tickets").
+     */
+    @Column(name = "email_key", nullable = false, length = 36)
+    public String emailKey;
+
     @Column(nullable = false, length = 100)
     public String name;
 
@@ -54,7 +68,7 @@ public class TicketOrder extends PanacheEntityBase {
     @Column(nullable = false)
     public int qty;
 
-    /** Total in euros: category price × quantity plus {@link #printFee}, fixed when the order is placed. */
+    /** Total in euros: ticket prices (regular and student) plus {@link #printFee}, fixed when the order is placed. */
     @Column(nullable = false, precision = 10, scale = 2)
     public BigDecimal amount;
 
@@ -92,10 +106,22 @@ public class TicketOrder extends PanacheEntityBase {
     @Column(name = "payment_reference", unique = true, length = 40)
     public String paymentReference;
 
-    /** The school account the order was placed with ({@link BookingMode#STUDENT} only). */
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id")
-    public AppUser user;
+    /** Keycloak account ({@code sub}) the order was placed with ({@link BookingMode#STUDENT} only). */
+    @Column(name = "keycloak_subject", length = 100)
+    public String keycloakSubject;
+
+
+    /** Regular price per ticket when the order was placed. */
+    @Column(name = "unit_price", nullable = false, precision = 10, scale = 2)
+    public BigDecimal unitPrice;
+
+    /** Tickets at the student price (0 or 1; at most one per Keycloak account across active orders). */
+    @Column(name = "student_tickets", nullable = false)
+    public int studentTickets;
+
+    /** Student price per ticket when the order was placed; {@code null} without a student ticket. */
+    @Column(name = "student_unit_price", precision = 10, scale = 2)
+    public BigDecimal studentUnitPrice;
 
     @ManyToMany
     @JoinTable(name = "order_seat", joinColumns = @JoinColumn(name = "order_id"),

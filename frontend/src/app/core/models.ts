@@ -31,6 +31,12 @@ export interface Order {
   paymentMethod?: PaymentMethod;
   /** Bank-transfer details; present once the e-mail is confirmed (status `payment` or `paid`). */
   payment?: Payment;
+  /** Secret that lets this browser (and the e-mail links) open the order again. */
+  accessToken?: string;
+  /** Regular price per ticket; `studentTickets` of them at `studentUnitPrice` (HTL student). */
+  unitPrice: number;
+  studentTickets: number;
+  studentUnitPrice?: number;
   /** End of the payment deadline (ISO) while the order is unpaid (status `email`/`payment`). */
   paymentDueAt?: string;
   /** Admission tickets; present once the payment is recorded (status `paid`). */
@@ -60,6 +66,23 @@ export interface AppConfig {
   presaleStatus: PresaleStatus;
   supportEmail: string;
   paymentDeadlineDays: number;
+  /** HTL Keycloak realm and the public client the app logs in with. */
+  keycloakIssuer: string;
+  keycloakClientId: string;
+}
+
+/** Login state from `GET me` (guests: `authenticated: false`, never a 401). */
+export interface Me {
+  authenticated: boolean;
+  /** `htl` (Keycloak) or `guest` (guest account with e-mail + password). */
+  accountType?: 'htl' | 'guest';
+  username?: string;
+  name?: string;
+  email?: string;
+  /** The account's e-mail is listed in ADMIN_USERS (checked by the backend). */
+  isAdmin: boolean;
+  /** Signed in and the one 23 € student ticket not used yet. */
+  canBuyStudentTicket: boolean;
 }
 
 export interface Payment {
@@ -78,7 +101,8 @@ export interface Payment {
 
 export interface Inventory {
   halls: string[];
-  prices: Record<TicketType, number>;
+  /** Regular prices plus `standingStudent`: one standard ticket per HTL account. */
+  prices: Record<TicketType, number> & { standingStudent: number };
   standingCapacity: number;
   tablesPerHall: number;
   seatsPerTable: number;
@@ -96,6 +120,8 @@ export interface User {
   /** Derived by the server from the school e-mail address. */
   role?: 'student' | 'teacher' | 'guest' | 'admin';
   isGraduatingClass?: boolean;
+  /** `htl` or `guest` account. */
+  accountType?: 'htl' | 'guest';
 }
 
 export interface Draft {
@@ -109,6 +135,8 @@ export interface Draft {
   consent: boolean;
   /** Printed tickets (+ fee per ticket); `null` until the buyer has chosen. */
   printed: boolean | null;
+  /** Use the HTL student price for one standard ticket (signed in, once per account). */
+  studentDiscount: boolean;
 }
 
 export interface CreateOrderRequest {
@@ -122,4 +150,6 @@ export interface CreateOrderRequest {
   printed: boolean;
   /** Browser session holding the seats (`POST seats/hold`); its hold becomes the reservation. */
   clientToken: string;
+  /** One standard ticket at the student price (the server checks login and the once-per-account rule). */
+  studentDiscount: boolean;
 }

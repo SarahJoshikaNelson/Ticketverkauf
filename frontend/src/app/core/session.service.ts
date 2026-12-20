@@ -1,61 +1,64 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { AuthService } from './auth.service';
 import { User } from './models';
 
-const USER_KEY = 'ball-user';
-const BROWSER_KEY = 'ball-browser-v1';
+/** Orders placed or looked up in this browser: booking number + access token (localStorage). */
+const ORDERS_KEY = 'ball-my-orders-v1';
 
-interface BrowserRefs {
-  orderIds: string[];
+export interface OrderRef {
+  id: string;
+  token: string;
 }
 
-function read<T>(storage: () => Storage, key: string): T | null {
+function readRefs(): OrderRef[] {
   try {
-    return JSON.parse(storage().getItem(key) ?? 'null') as T | null;
+    const refs = JSON.parse(localStorage.getItem(ORDERS_KEY) ?? '[]') as OrderRef[];
+    return Array.isArray(refs)
+      ? refs.filter((r) => r && typeof r.id === 'string' && typeof r.token === 'string')
+      : [];
   } catch {
-    return null;
-  }
-}
-
-function write(storage: () => Storage, key: string, value: unknown): void {
-  try {
-    if (value === null) storage().removeItem(key);
-    else storage().setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage unavailable: keep in-memory state only */
+    return [];
   }
 }
 
 /**
- * The signed-in school account and the ids of the orders placed in this browser (both localStorage).
- * The login link from the e-mail usually opens in a new tab; the `storage` event carries the login
- * over to the tab that asked for it, so the booking can continue there.
+ * Who is shopping: the signed-in account (HTL or guest account, from AuthService). Orders opened in
+ * this browser keep their access token here, so the order page can show them again.
  */
 @Injectable({ providedIn: 'root' })
 export class SessionService {
-  readonly user = signal<User | null>(read<User>(() => localStorage, USER_KEY));
-  private readonly refs = signal<BrowserRefs>({
-    orderIds: read<BrowserRefs>(() => localStorage, BROWSER_KEY)?.orderIds ?? [],
+  private readonly auth = inject(AuthService);
+  readonly user = computed<User | null>(() => {
+    const me = this.auth.me();
+    return me?.authenticated && me.email
+      ? {
+          name: me.name ?? me.username ?? me.email,
+          email: me.email,
+          role: me.accountType === 'guest' ? 'guest' : me.isAdmin ? 'admin' : 'student',
+          accountType: me.accountType ?? 'htl',
+        }
+      : null;
   });
-  readonly orderIds = () => this.refs().orderIds;
 
-  constructor() {
-    if (typeof window === 'undefined') return;
-    window.addEventListener('storage', (e) => {
-      if (e.key === USER_KEY) this.user.set(read<User>(() => localStorage, USER_KEY));
-    });
+  readonly orderRefs = signal<OrderRef[]>(readRefs());
+
+  /** Remembers an order (placed, confirmed via e-mail link or looked up) for "Meine Tickets". */
+  trackOrder(id: string, token: string | undefined | null): void {
+    if (!id || !token) return;
+    const refs = [...this.orderRefs().filter((r) => r.id !== id), { id, token }];
+    this.orderRefs.set(refs);
+    this.write(() => localStorage.setItem(ORDERS_KEY, JSON.stringify(refs)));
   }
 
-  setUser(user: User | null): void {
-    this.user.set(user);
-    write(() => localStorage, USER_KEY, user);
+  tokenFor(id: string): string | null {
+    return this.orderRefs().find((r) => r.id === id)?.token ?? null;
   }
 
-  trackOrder(id: string): void {
-    this.updateRefs({ ...this.refs(), orderIds: [...this.refs().orderIds, id] });
-  }
-
-  private updateRefs(refs: BrowserRefs): void {
-    this.refs.set(refs);
-    write(() => localStorage, BROWSER_KEY, refs);
+  private write(action: () => void): void {
+    try {
+      action();
+    } catch {
+      /* storage unavailable: keep in-memory state only */
+    }
   }
 }

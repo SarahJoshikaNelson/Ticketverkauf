@@ -3,7 +3,7 @@
 -- Seed rows use ids below 1000; identity columns are restarted at 1000 at the end of the script.
 
 -- Ticket categories: a standard ticket (admission without a seat) and the seat upgrade
-INSERT INTO ticket_category (id, type, name, price, quota) VALUES (1, 'STANDING', 'Standard-Ticket', 35.00, 1104);
+INSERT INTO ticket_category (id, type, name, price, quota) VALUES (1, 'STANDING', 'Standard-Ticket', 25.00, 1104);
 INSERT INTO ticket_category (id, type, name, price, quota) VALUES (2, 'SEATED', 'Sitzplatz-Ticket', 45.00, 96);
 
 -- Halls with 4 tables of 8 seats each (96 seats)
@@ -21,8 +21,6 @@ INSERT INTO ball_table (id, hall_index, hall_name, table_number) VALUES (11, 2, 
 INSERT INTO ball_table (id, hall_index, hall_name, table_number) VALUES (12, 2, 'Gartensaal', 4);
 
 -- Committee accounts for the admin area (the admin endpoints are not protected yet)
-INSERT INTO app_user (id, email, name, role, graduating_class, last_login_at) VALUES (1, 'ballkomitee@htl-leonding.ac.at', 'Ballkomitee', 'ADMIN', FALSE, NULL);
-INSERT INTO app_user (id, email, name, role, graduating_class, last_login_at) VALUES (2, 'finanzteam@htl-leonding.ac.at', 'Finanzteam', 'ADMIN', FALSE, NULL);
 
 -- Seats: all free
 INSERT INTO seat (id, table_id, seat_number, status, reserved_until, held_by_order_id, version) VALUES (1, 1, 1, 'FREE', NULL, NULL, 0);
@@ -129,6 +127,5 @@ INSERT INTO ticket_counter (id, next_number) VALUES (1, 1);
 ALTER TABLE ticket_category ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE ball_table ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE seat ALTER COLUMN id RESTART WITH 1000;
-ALTER TABLE app_user ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE ticket_order ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE ticket ALTER COLUMN id RESTART WITH 1000;

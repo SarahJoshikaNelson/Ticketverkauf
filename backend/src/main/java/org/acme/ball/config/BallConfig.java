@@ -15,8 +15,39 @@ public interface BallConfig {
 
     Mail mail();
 
-    /** Two-digit enrollment year of the graduating class, e.g. {@code 22} for {@code if220123@…}. */
-    int graduatingEnrollmentYear();
+    /** Ticket prices in euros. */
+    Prices prices();
+
+    interface Prices {
+        /** Regular standard ticket (guests, additional tickets). */
+        @WithDefault("25.00")
+        BigDecimal standard();
+
+        /** Discounted standard ticket for a signed-in HTL account, at most one per account. */
+        @WithDefault("23.00")
+        BigDecimal student();
+
+        /** Seated ticket (no discount). */
+        @WithDefault("45.00")
+        BigDecimal seated();
+    }
+
+    /** HTL Leonding Keycloak (OIDC); token checks themselves are configured under {@code quarkus.oidc}. */
+    Keycloak keycloak();
+
+    interface Keycloak {
+        /** Realm URL, e.g. {@code https://auth-dev.htl-leonding.ac.at/realms/htl-leonding}. */
+        String issuer();
+
+        /** Public client used by the Angular app (also the expected {@code azp}). */
+        String frontendClientId();
+
+        /** Expected {@code aud} of access tokens (the backend client). */
+        String audience();
+
+        /** The admins: e-mail addresses from {@code ADMIN_USERS}, matched case-insensitively. */
+        Optional<java.util.List<String>> adminUsers();
+    }
 
     /** Surcharge per ticket for printed tickets to pick up, in euros. */
     @WithDefault("1.50")
@@ -36,8 +67,6 @@ public interface BallConfig {
         Optional<String> end();
     }
 
-    /** Password of the admin area ({@code ADMIN_PASSWORD}). Without it the admin area stays locked. */
-    Optional<String> adminPassword();
 
     /** Maximum number of tickets (or seats) in one order. */
     @WithDefault("6")

@@ -20,6 +20,12 @@ export class ConfigStore {
 
   readonly supportEmail = computed(() => this.data()?.supportEmail || SUPPORT_EMAIL_FALLBACK);
   readonly deadlineDays = computed(() => this.data()?.paymentDeadlineDays ?? 7);
+  readonly issuer = computed(
+    () => this.data()?.keycloakIssuer ?? 'https://auth-dev.htl-leonding.ac.at/realms/htl-leonding',
+  );
+  readonly clientId = computed(
+    () => this.data()?.keycloakClientId ?? 'maturaball-ticketverwaltung-frontend',
+  );
 
   readonly presaleStatus = computed<PresaleStatus>(() => {
     const d = this.data();

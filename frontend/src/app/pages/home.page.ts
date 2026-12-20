@@ -61,6 +61,7 @@ import { FEATURED, PHOTO_CREDIT } from './memories';
                   <h3>{{ type === 'seated' ? 'Sitzplatz-Ticket' : 'Standard-Ticket' }}</h3>
                   <p>{{ type === 'seated' ? 'Balleintritt mit Sitzplatz nach Wahl.' : 'Balleintritt ohne Sitzplatz.' }}</p>
                   <span class="ticket-availability" [class.sold-out]="a.remaining(type) === 0">@if (a.remaining(type) === 0) {Ausverkauft} @else {Noch <b>{{ a.count(type) }}</b> verfügbar}</span>
+                  @if (type === 'standing') {<p class="student-price">HTL-Schüler:innen: 1 Ticket um {{ money(inventory.prices().standingStudent) }} – mit HTL-Login.</p>}
                 </div>
                 <div class="ticket-right">
                   <div class="price">{{ money(inventory.prices()[type]) }}<small>pro Person</small></div>

@@ -71,7 +71,8 @@ public class PresaleService {
 
     public ConfigDto config(Instant now) {
         return new ConfigDto(start == null ? null : Timestamps.format(start), end == null ? null : Timestamps.format(end),
-            status(now).name(), config.supportEmail(), config.payment().deadlineDays());
+            status(now).name(), config.supportEmail(), config.payment().deadlineDays(),
+            config.keycloak().issuer(), config.keycloak().frontendClientId());
     }
 
     /** Parses one of the accepted formats; an invalid value stops the start with a clear message. */

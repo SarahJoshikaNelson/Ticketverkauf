@@ -17,6 +17,8 @@ export function seedOrders(): Order[] {
       printed: false,
       printFee: 0,
       amount: (type === 'seated' ? 45 : 35) * qty,
+      unitPrice: type === 'seated' ? 45 : 35,
+      studentTickets: 0,
       mode: i % 2 ? 'guest' : 'student',
       status: i < 11 ? 'paid' : i < 16 ? 'payment' : 'email',
       created: `2026-11-${20 + Math.floor(i / 3)}T${String(10 + (i % 9)).padStart(2, '0')}:00:00+01:00`,
@@ -28,7 +30,7 @@ export function inventoryFor(orders: Order[]): Inventory {
   const active = orders.filter((o) => o.status !== 'cancelled');
   return {
     halls: ['Festsaal', 'Spiegelsaal', 'Gartensaal'],
-    prices: { standing: 35, seated: 45 },
+    prices: { standing: 35, seated: 45, standingStudent: 23 },
     standingCapacity: 600,
     tablesPerHall: 4,
     seatsPerTable: 8,

@@ -22,23 +22,26 @@ public class InventoryService {
     private final TicketOrderRepository orders;
     private final SeatService seats;
     private final BallConfig config;
+    private final PricingService pricing;
 
     public InventoryService(TicketCategoryRepository categories, BallTableRepository tables,
                             SeatRepository seatRepository, TicketOrderRepository orders, SeatService seats,
-                            BallConfig config) {
+                            BallConfig config, PricingService pricing) {
         this.categories = categories;
         this.tables = tables;
         this.seatRepository = seatRepository;
         this.orders = orders;
         this.seats = seats;
         this.config = config;
+        this.pricing = pricing;
     }
 
     @Transactional
     public InventoryDto inventory(String clientToken) {
         TicketCategory standing = category(TicketType.STANDING);
         TicketCategory seated = category(TicketType.SEATED);
-        return new InventoryDto(tables.hallNames(), new InventoryDto.Prices(standing.price, seated.price),
+        return new InventoryDto(tables.hallNames(),
+            new InventoryDto.Prices(pricing.regular(TicketType.STANDING), pricing.regular(TicketType.SEATED), pricing.student()),
             standing.quota, tables.maxTableNumber(), seatRepository.maxSeatNumber(), config.maxPerOrder(),
             orders.activeQuantity(TicketType.STANDING), seats.occupied(Instant.now(), clientToken), config.printedTicketFee());
     }

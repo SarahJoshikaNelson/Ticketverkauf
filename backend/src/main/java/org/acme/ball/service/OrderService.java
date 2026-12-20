@@ -5,11 +5,15 @@ import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
+import org.acme.ball.dto.OrderRefDto;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.acme.ball.config.BallConfig;
@@ -17,7 +21,6 @@ import org.acme.ball.dto.CreateOrderRequest;
 import org.acme.ball.dto.OrderDto;
 import org.acme.ball.dto.PaymentDto;
 import org.acme.ball.dto.SeatDto;
-import org.acme.ball.entity.AppUser;
 import org.acme.ball.entity.BookingMode;
 import org.acme.ball.entity.OrderStatus;
 import org.acme.ball.entity.PaymentMethod;
@@ -42,7 +45,6 @@ public class OrderService {
     private final TicketOrderRepository orders;
     private final TicketCategoryRepository categories;
     private final SeatService seats;
-    private final AuthService auth;
     private final MailService mail;
     private final MailDeliveryService delivery;
     private final PaymentService payment;
@@ -50,14 +52,14 @@ public class OrderService {
     private final QrCodeService qr;
     private final BallConfig config;
     private final PresaleService presale;
+    private final PricingService pricing;
 
     public OrderService(TicketOrderRepository orders, TicketCategoryRepository categories, SeatService seats,
-                        AuthService auth, MailService mail, MailDeliveryService delivery, PaymentService payment, TicketService tickets,
-                        QrCodeService qr, BallConfig config, PresaleService presale) {
+                        MailService mail, MailDeliveryService delivery, PaymentService payment, TicketService tickets,
+                        QrCodeService qr, BallConfig config, PresaleService presale, PricingService pricing) {
         this.orders = orders;
         this.categories = categories;
         this.seats = seats;
-        this.auth = auth;
         this.mail = mail;
         this.delivery = delivery;
         this.payment = payment;
@@ -65,6 +67,7 @@ public class OrderService {
         this.qr = qr;
         this.config = config;
         this.presale = presale;
+        this.pricing = pricing;
     }
 
     // ---- public orders ------------------------------------------------------------------------
@@ -78,9 +81,15 @@ public class OrderService {
      * its tickets are released and the caller gets the mail error. Retrying with the same idempotency
      * key returns the original order instead of booking twice.
      */
-    public OrderDto create(CreateOrderRequest req, String idempotencyKey) {
+    public OrderDto create(CreateOrderRequest req, String idempotencyKey, Optional<HtlAccount> account) {
+        return create(req, idempotencyKey, account, Optional.empty());
+    }
+
+    /** As above; a confirmed guest address is used as the order's e-mail address. */
+    public OrderDto create(CreateOrderRequest req, String idempotencyKey, Optional<HtlAccount> account,
+                           Optional<GuestRef> guestAccount) {
         delivery.requireReady();
-        Placed placed = QuarkusTransaction.requiringNew().call(() -> place(req, idempotencyKey));
+        Placed placed = QuarkusTransaction.requiringNew().call(() -> place(req, idempotencyKey, account, guestAccount));
         if (placed.mail() == null) {
             return placed.order();
         }
@@ -105,7 +114,8 @@ public class OrderService {
     }
 
     /** {@code mail} is {@code null} when an existing order was returned for a repeated idempotency key. */
-    private Placed place(CreateOrderRequest req, String idempotencyKey) {
+    private Placed place(CreateOrderRequest req, String idempotencyKey, Optional<HtlAccount> account,
+                         Optional<GuestRef> guestAccount) {
         if (idempotencyKey != null) {
             var existing = orders.findByIdempotencyKey(idempotencyKey);
             if (existing.isPresent()) {
@@ -116,8 +126,23 @@ public class OrderService {
         if (req == null || req.mode() == null || req.type() == null) {
             throw ApiException.badRequest("INVALID_ORDER", "Ticketart und Zugang sind erforderlich.");
         }
+        // Student mode = signed in with the HTL Keycloak account; the order goes to the account's address.
+        HtlAccount buyer = null;
+        if (req.mode() == BookingMode.STUDENT || req.studentDiscount()) {
+            // Guests (no valid HTL token) only get regular tickets.
+            buyer = account.orElseThrow(() -> new ApiException(401, "LOGIN_REQUIRED",
+                "Das Schüler-Ticket gibt es nur mit HTL-Login. Als Gast kannst du reguläre Tickets bestellen."));
+        }
+        if (req.studentDiscount() && req.type() != TicketType.STANDING) {
+            throw ApiException.badRequest("DISCOUNT_NOT_AVAILABLE",
+                "Das vergünstigte Schüler-Ticket gibt es nur als Standard-Ticket.");
+        }
         String name = req.name() == null ? "" : req.name().trim();
-        String email = req.email() == null ? "" : req.email().trim().toLowerCase(Locale.ROOT);
+        GuestRef guestBuyer = buyer == null ? guestAccount.orElse(null) : null;
+        String email = buyer != null && buyer.email() != null ? buyer.email()
+            : guestBuyer != null ? guestBuyer.email()
+            : req.email() == null ? "" : req.email();
+        email = email.trim().toLowerCase(Locale.ROOT);
         if (name.isEmpty() || name.length() > 100) {
             throw ApiException.badRequest("INVALID_NAME", "Bitte gib deinen Namen an.");
         }
@@ -127,7 +152,6 @@ public class OrderService {
         if (!req.consent()) {
             throw ApiException.badRequest("CONSENT_REQUIRED", "Bitte bestätige die Datenschutzhinweise.");
         }
-        AppUser user = req.mode() == BookingMode.STUDENT ? auth.requireLoggedIn(email) : null;
         int max = config.maxPerOrder();
         int qty = req.type() == TicketType.STANDING ? req.qty() : req.seats() == null ? 0 : req.seats().size();
         if (qty < 1 || qty > max) {
@@ -146,6 +170,17 @@ public class OrderService {
             if (existing.isPresent()) {
                 return new Placed(toDto(existing.get()), null, null);
             }
+        }
+
+        // One student ticket per account across all active orders. Checked under the STANDING
+        // category lock taken above, so two parallel orders of the same account cannot both get it.
+        int studentTickets = 0;
+        if (req.studentDiscount()) {
+            if (orders.hasActiveStudentDiscount(buyer.subject())) {
+                throw ApiException.conflict("STUDENT_DISCOUNT_USED", "Du hast dein vergünstigtes Schüler-Ticket "
+                    + "bereits gebucht. Weitere Tickets kosten regulär " + MailTemplates.money(pricing.regular(TicketType.STANDING)) + ".");
+            }
+            studentTickets = 1;
         }
 
         Instant now = Instant.now();
@@ -170,6 +205,8 @@ public class OrderService {
 
         TicketOrder order = new TicketOrder();
         order.code = newCode();
+        order.accessToken = UUID.randomUUID().toString();
+        order.emailKey = UUID.randomUUID().toString();
         order.name = name;
         order.email = email;
         order.mode = req.mode();
@@ -178,11 +215,17 @@ public class OrderService {
         order.printed = req.printed();
         order.printFee = req.printed()
             ? config.printedTicketFee().multiply(BigDecimal.valueOf(qty)) : BigDecimal.ZERO;
-        order.amount = category.price.multiply(BigDecimal.valueOf(qty)).add(order.printFee);
+        // Always computed here from the configured prices, never taken from the client.
+        order.unitPrice = pricing.regular(req.type());
+        order.studentTickets = studentTickets;
+        order.studentUnitPrice = studentTickets > 0 ? pricing.student() : null;
+        order.amount = order.unitPrice.multiply(BigDecimal.valueOf(qty - studentTickets))
+            .add(studentTickets > 0 ? order.studentUnitPrice.multiply(BigDecimal.valueOf(studentTickets)) : BigDecimal.ZERO)
+            .add(order.printFee);
+        order.keycloakSubject = buyer == null ? null : buyer.subject();
         order.status = OrderStatus.EMAIL;
         order.createdAt = now;
         order.idempotencyKey = idempotencyKey;
-        order.user = user;
         orders.persist(order);
         if (!locked.isEmpty()) {
             seats.reserve(locked, order, now.plus(Duration.ofMinutes(config.reservation().timeoutMinutes())));
@@ -190,16 +233,37 @@ public class OrderService {
         return new Placed(toDto(order), order.email, mail.prepareVerification(order));
     }
 
-    /** Public lookup by booking number. */
+    /** One order, for whoever may see it (access token, owning HTL account or admin); else 404. */
     @Transactional
-    public OrderDto publicOrder(String code) {
-        return toDto(findPublic(code));
+    public OrderDto publicOrder(String code, OrderViewer viewer) {
+        return toDto(visible(code, viewer));
     }
 
+
+    /** The orders this browser placed or opened (booking number + access token each); others are skipped. */
     @Transactional
-    public List<OrderDto> publicOrders(List<String> codes) {
-        return orders.findPublicByCodes(codes).stream().map(this::toDto).toList();
+    public List<OrderDto> ordersByRefs(List<OrderRefDto> refs) {
+        if (refs == null || refs.isEmpty()) {
+            return List.of();
+        }
+        return refs.stream().limit(50)
+            .flatMap(r -> orders.findByCode(r == null ? null : r.id()).stream()
+                .filter(o -> mayView(o, OrderViewer.withToken(r.token()))))
+            .distinct().map(this::toDto).toList();
     }
+
+    /** "Meine Tickets" of a signed-in HTL account, newest first. */
+    @Transactional
+    public List<OrderDto> myOrders(HtlAccount account) {
+        return orders.findByKeycloakSubject(account.subject()).stream().map(this::toDto).toList();
+    }
+
+    /** "Meine Tickets" of a guest: every order of the confirmed e-mail address, newest first. */
+    @Transactional
+    public List<OrderDto> myOrders(GuestRef guest) {
+        return orders.findByEmail(guest.email()).stream().map(this::toDto).toList();
+    }
+
 
     /**
      * The personal confirmation link from the first e-mail: books the reserved seats, generates the
@@ -208,10 +272,11 @@ public class OrderService {
      * ({@link MailDeliveryException}) rolls everything back, so the link can simply be opened again.
      */
     @Transactional(dontRollbackOn = ApiException.class)
-    public OrderDto verify(String code) {
+    public OrderDto verify(String code, OrderViewer viewer) {
         delivery.requireReady();
         seats.lockSeatPlan(); // lock order: seat plan → order → seats (see SeatService)
         TicketOrder order = lock(code);
+        requireView(order, viewer);
         // Expire overdue holds now rather than on the next scheduler run; this change is kept (and
         // committed) even though the request then fails with RESERVATION_EXPIRED.
         seats.releaseExpired(Instant.now());
@@ -306,8 +371,8 @@ public class OrderService {
 
     /** QR code PNG (the ticket's random token) of one ticket of a paid order, by ticket number. */
     @Transactional
-    public byte[] ticketQr(String code, String ticketNumber) {
-        TicketOrder order = findPublic(code);
+    public byte[] ticketQr(String code, String ticketNumber, OrderViewer viewer) {
+        TicketOrder order = visible(code, viewer);
         if (order.status != OrderStatus.PAID) {
             throw ApiException.notFound("Ticket nicht gefunden.");
         }
@@ -318,8 +383,8 @@ public class OrderService {
 
     /** GiroCode (EPC QR code) PNG of a confirmed, not yet cancelled order. */
     @Transactional
-    public byte[] paymentQr(String code) {
-        PaymentDto details = payment.details(findPublic(code));
+    public byte[] paymentQr(String code, OrderViewer viewer) {
+        PaymentDto details = payment.details(visible(code, viewer));
         if (details == null) {
             throw ApiException.notFound("Für diese Reservierung gibt es noch keine Zahlungsdaten.");
         }
@@ -337,7 +402,8 @@ public class OrderService {
             o.seats.stream().map(SeatService::toDto).toList(), o.printed, o.printFee, o.amount, o.status,
             Timestamps.format(o.createdAt), o.paidAt == null ? null : Timestamps.format(o.paidAt), o.paymentMethod,
             payment.details(o), TicketService.toDtos(issued),
-            o.status == OrderStatus.EMAIL || o.status == OrderStatus.PAYMENT ? Timestamps.format(payment.dueAt(o)) : null);
+            o.status == OrderStatus.EMAIL || o.status == OrderStatus.PAYMENT ? Timestamps.format(payment.dueAt(o)) : null,
+            o.unitPrice, o.studentTickets, o.studentUnitPrice, o.accessToken);
     }
 
     private TicketOrder find(String code) {
@@ -349,9 +415,40 @@ public class OrderService {
             .orElseThrow(() -> ApiException.notFound("Diese Reservierung wurde nicht gefunden."));
     }
 
-    private TicketOrder findPublic(String code) {
-        return orders.findByCode(code)
-            .orElseThrow(() -> ApiException.notFound("Diese Reservierung wurde nicht gefunden."));
+    private TicketOrder visible(String code, OrderViewer viewer) {
+        TicketOrder order = orders.findByCode(code).orElseThrow(OrderService::orderNotFound);
+        requireView(order, viewer);
+        return order;
+    }
+
+    /** 404 (not 403), so a guessed booking number does not even reveal that it exists. */
+    private static void requireView(TicketOrder order, OrderViewer viewer) {
+        if (!mayView(order, viewer)) {
+            throw orderNotFound();
+        }
+    }
+
+    /** Access token, the HTL account the order was placed with, or an admin. */
+    static boolean mayView(TicketOrder order, OrderViewer viewer) {
+        if (viewer == null) {
+            return false;
+        }
+        if (viewer.admin()) {
+            return true;
+        }
+        if (viewer.token() != null && order.accessToken != null && MessageDigest.isEqual(
+                viewer.token().getBytes(StandardCharsets.UTF_8), order.accessToken.getBytes(StandardCharsets.UTF_8))) {
+            return true;
+        }
+        if (viewer.guest().map(g -> g.email().equalsIgnoreCase(order.email)).orElse(false)) {
+            return true;
+        }
+        return order.keycloakSubject != null && viewer.account().map(a -> order.keycloakSubject.equals(a.subject()))
+            .orElse(false);
+    }
+
+    private static ApiException orderNotFound() {
+        return ApiException.notFound("Diese Reservierung wurde nicht gefunden.");
     }
 
     private String newCode() {

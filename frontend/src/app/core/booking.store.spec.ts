@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 import { BookingStore } from './booking.store';
 import { InventoryStore } from './inventory.store';
+import { AuthService } from './auth.service';
 import { SessionService } from './session.service';
 import { inventoryFor, seedOrders } from './testing/seed-data';
 import { ToastService } from './toast.service';
@@ -52,12 +53,83 @@ describe('BookingStore', () => {
     expect(booking.step()).toBe(1);
   });
 
-  it('requires a confirmed login for student bookings', () => {
+  /** Simulates a finished Keycloak login (tokens + `GET me`). */
+  function signIn(studentDiscountAvailable = true): void {
+    const auth = TestBed.inject(AuthService);
+    (auth as unknown as { tokens: { set(v: unknown): void } }).tokens.set({
+      access: 'token',
+      expiresAt: Date.now() + 300_000,
+    });
+    auth.me.set({
+      authenticated: true,
+      username: 'if220001',
+      name: 'Anna Schülerin',
+      email: 'if220001@htl-leonding.ac.at',
+      isAdmin: false,
+      canBuyStudentTicket: studentDiscountAvailable,
+    });
+    TestBed.tick();
+  }
+
+  it('requires the HTL login for student bookings and takes name and address from the account', () => {
     booking.chooseStudent();
     expect(booking.submitContact('Schüler', 'test@htl-leonding.ac.at', true)).toBe('login');
-    TestBed.inject(SessionService).setUser({ name: 'Schüler', email: 'test@htl-leonding.ac.at' });
-    expect(booking.submitContact('Schüler', 'test@htl-leonding.ac.at', true)).toBe('ok');
+    signIn();
+    expect(booking.draft().email).toBe('if220001@htl-leonding.ac.at');
+    expect(booking.submitContact('Anna Schülerin', 'if220001@htl-leonding.ac.at', true)).toBe('ok');
     expect(booking.step()).toBe(3);
+  });
+
+  it('prices one standard ticket at the student price for a signed-in HTL account', async () => {
+    signIn();
+    booking.setType('standing');
+    booking.changeQty(2); // 3 tickets
+    expect(booking.studentTicketActive()).toBe(true);
+    expect(booking.total()).toBe(23 + 2 * 35);
+
+    booking.setStudentDiscount(false);
+    expect(booking.total()).toBe(3 * 35);
+    booking.setStudentDiscount(true);
+
+    // Only for standard tickets
+    booking.setType('seated');
+    expect(booking.studentTicketActive()).toBe(false);
+    booking.setType('standing');
+
+    booking.submitContact('Anna Schülerin', 'if220001@htl-leonding.ac.at', true);
+    booking.setPrinted(false);
+    const placing = booking.placeOrder();
+    const post = http.expectOne((r) => r.url.endsWith('/orders'));
+    expect(post.request.body).toMatchObject({ mode: 'student', qty: 3, studentDiscount: true });
+    expect(post.request.headers.get('Authorization')).toBeNull(); // the interceptor is not part of this test setup
+    // Used meanwhile in another tab: back to the regular price, login state reloaded
+    post.flush(
+      {
+        code: 'STUDENT_DISCOUNT_USED',
+        message: 'Du hast dein vergünstigtes Schüler-Ticket bereits gebucht.',
+      },
+      { status: 409, statusText: 'Conflict' },
+    );
+    await new Promise((resolve) => setTimeout(resolve));
+    http
+      .expectOne((r) => r.url.endsWith('/me'))
+      .flush({
+        authenticated: true,
+        isAdmin: false,
+        canBuyStudentTicket: false,
+        email: 'if220001@htl-leonding.ac.at',
+      });
+    await placing;
+    expect(booking.studentTicketActive()).toBe(false);
+    expect(booking.total()).toBe(3 * 35);
+    expect(toast.message()).toBe('Du hast dein vergünstigtes Schüler-Ticket bereits gebucht.');
+  });
+
+  it('shows the regular price without a login', () => {
+    booking.setType('standing');
+    booking.changeQty(1);
+    expect(booking.studentTicketActive()).toBe(false);
+    expect(booking.total()).toBe(2 * 35);
   });
 
   it('returns to seat selection and drops taken seats on a 409 from the server', async () => {
@@ -315,6 +387,33 @@ describe('BookingStore', () => {
       expect(
         http.expectOne((r) => r.url.endsWith('/inventory')).request.headers.get('Client-Token'),
       ).toBe(token);
+    });
+  });
+
+  it('keeps the booking number and access token of a placed order for "Meine Tickets"', async () => {
+    booking.setType('standing');
+    booking.chooseGuest();
+    booking.submitContact('Gast', 'gast@example.invalid', true);
+    booking.setPrinted(false);
+    const placing = booking.placeOrder();
+    http
+      .expectOne((r) => r.method === 'POST' && r.url.endsWith('/orders'))
+      .flush({
+        ...seedOrders()[1],
+        id: 'BALL-NEU00001',
+        accessToken: 'tok-neu',
+      });
+    await new Promise((resolve) => setTimeout(resolve));
+    http.expectOne((r) => r.url.endsWith('/inventory')).flush(inventoryFor(seedOrders()));
+    await placing;
+    const session = TestBed.inject(SessionService);
+    expect(session.tokenFor('BALL-NEU00001')).toBe('tok-neu');
+    // Bought without login: name + e-mail now sign the guest in (navbar, "Meine Tickets")
+    expect(TestBed.inject(AuthService).loggedIn()).toBe(true);
+    expect(session.user()).toMatchObject({
+      name: seedOrders()[1].name,
+      email: seedOrders()[1].email,
+      accountType: 'guest',
     });
   });
 });
