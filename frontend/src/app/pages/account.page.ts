@@ -1,5 +1,5 @@
 import { Component, afterNextRender, computed, inject, input, signal } from '@angular/core';
-import { ApiError, NETWORK_ERROR_MESSAGE } from '../core/api.service';
+import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { BookingStore } from '../core/booking.store';
 import { dateOnly, money, typeLabel } from '../core/format';
@@ -14,8 +14,8 @@ import { StatusBadgeComponent } from './status-badge.component';
 
 /**
  * "Meine Tickets": the HTL account's orders, or for guests all orders of their e-mail address once
- * they clicked a link from their mailbox (login link or order confirmation) – no code to type, and
- * nobody can open someone else's tickets by typing an address. Until then: this browser's orders.
+ * they proved it with the code or link from their mailbox (or the order confirmation link) – nobody
+ * can open someone else's tickets by typing an address. Until then: this browser's orders.
  */
 @Component({
   selector: 'ball-account-page',
@@ -41,21 +41,39 @@ import { StatusBadgeComponent } from './status-badge.component';
 
       @if (needsLink()) {
         <section class="panel code-panel" aria-live="polite">
-          <h2>Alle deine Tickets mit einem Klick.</h2>
+          <h2>Bestätige deine E-Mail-Adresse.</h2>
           @if (linkSent()) {
             <p>
-              Wir haben dir einen Link an <strong>{{ user()!.email }}</strong> geschickt. Ein Klick
-              darauf – auf diesem oder einem anderen Gerät – und hier erscheinen alle Tickets zu
-              deiner E-Mail-Adresse. Schau auch im Spam-Ordner nach.
+              Wir haben einen 6-stelligen Code an <strong>{{ user()!.email }}</strong> gesendet. Gib
+              ihn hier ein (oder klick auf den Button in der E-Mail), dann erscheinen alle Tickets
+              zu deiner E-Mail-Adresse. Schau auch im Spam-Ordner nach.
             </p>
+            <form class="account-code-form" (submit)="submitCode($event)">
+              <label class="field"
+                ><span>Bestätigungscode</span
+                ><input
+                  class="code-input"
+                  name="code"
+                  required
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  pattern="\\s*\\d{3}\\s?\\d{3}\\s*"
+                  maxlength="7"
+                  placeholder="000000"
+                  title="Der Code besteht aus 6 Ziffern."
+              /></label>
+              <button class="button" type="submit" [disabled]="busy()">
+                {{ busy() ? 'Wird geprüft …' : 'Code bestätigen' }}
+              </button>
+            </form>
           } @else {
             <p>
-              Damit nur du deine Tickets siehst, schicken wir dir einen Link an
+              Damit nur du deine Tickets siehst, schicken wir dir einen Bestätigungscode an
               <strong>{{ user()!.email }}</strong>.
             </p>
           }
           <button class="text-link" (click)="sendLink()" [disabled]="busy()">
-            {{ busy() ? 'Wird gesendet …' : linkSent() ? 'Link erneut senden' : 'Link senden' }}
+            {{ busy() ? 'Bitte warten …' : linkSent() ? 'Code erneut senden' : 'Code senden' }}
           </button>
           <p class="error" role="alert">{{ linkError() }}</p>
         </section>
@@ -150,6 +168,7 @@ export class AccountPage {
   readonly modal = inject(ModalService);
   readonly session = inject(SessionService);
   private readonly auth = inject(AuthService);
+  private readonly api = inject(ApiService);
   private readonly booking = inject(BookingStore);
   readonly user = this.session.user;
 
@@ -159,13 +178,15 @@ export class AccountPage {
   readonly needsLink = computed(
     () => !!this.user() && !this.auth.htlLoggedIn() && !this.auth.guestVerified(),
   );
-  readonly visible = computed(() => this.orders());
+  /** Orders loaded after the code was confirmed on this page (replaces the resolved list). */
+  private readonly confirmed = signal<Order[] | null>(null);
+  readonly visible = computed(() => this.confirmed() ?? this.orders());
   readonly linkSent = signal(false);
   readonly busy = signal(false);
   readonly linkError = signal('');
 
   constructor() {
-    // No code to type: an unconfirmed guest gets the login link right away (once per tab and address).
+    // An unconfirmed guest gets the login code right away (once per tab and address).
     afterNextRender(() => {
       const email = this.user()?.email;
       if (!this.needsLink() || !email) return;
@@ -193,6 +214,18 @@ export class AccountPage {
     await this.run(async () => {
       await this.auth.requestGuestLink();
       this.linkSent.set(true);
+    });
+  }
+
+  /** The code from the mail confirms the address: from now on all its orders show here. */
+  async submitCode(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    const email = this.user()?.email;
+    const input = (event.target as HTMLFormElement).elements.namedItem('code') as HTMLInputElement;
+    if (!email) return;
+    await this.run(async () => {
+      await this.auth.verifyGuestCode(email, input.value);
+      this.confirmed.set(await this.api.myOrders());
     });
   }
 

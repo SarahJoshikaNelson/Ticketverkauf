@@ -776,6 +776,86 @@ summary:focus-visible {
 .modal .guest-login {
   align-items: stretch;
 }
+/* What "Code per E-Mail senden" does, right under the button */
+.guest-hint {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  background: #f7f1d7;
+  border: 1px solid #e8daa4;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.guest-hint .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+.modal .guest-error {
+  padding-top: 0;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+.modal .guest-error:empty {
+  display: none;
+}
+
+/* ---- Login dialog: step 2, the code from the mail ---------------------------------------------- */
+
+.modal .code-intro {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  animation: enter var(--dur) var(--ease-out);
+}
+.guest-code-form {
+  display: grid;
+  gap: 12px;
+  animation: enter var(--dur) var(--ease-out);
+}
+.guest-code-form .field {
+  margin: 14px 0 0;
+}
+.field input.code-input {
+  font-size: 1.6rem;
+  font-weight: 600;
+  letter-spacing: 0.35em;
+  text-align: center;
+  padding: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.field input.code-input::placeholder {
+  color: #d9c9cd;
+}
+.field input.code-input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-top: 20px;
+}
+.code-actions .text-link {
+  margin: 0;
+  color: var(--primary);
+}
+.code-actions .text-link:disabled {
+  color: var(--muted);
+  border-bottom-color: transparent;
+  cursor: default;
+  font-variant-numeric: tabular-nums;
+}
+.modal .code-spam {
+  margin: 16px 0 0;
+  font-size: 0.75rem;
+}
 
 /* ---- Meine Tickets: e-mail code ------------------------------------------------------------------ */
 
@@ -788,6 +868,22 @@ summary:focus-visible {
 .code-panel > p {
   font-size: 0.9rem;
   margin: 0 0 16px;
+}
+.account-code-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.account-code-form .field {
+  margin: 0;
+  flex: 1 1 200px;
+  max-width: 260px;
+}
+.account-code-form .field input.code-input {
+  font-size: 1.25rem;
+  padding: 10px 12px;
 }
 .code-panel .error {
   min-height: 1.5em;

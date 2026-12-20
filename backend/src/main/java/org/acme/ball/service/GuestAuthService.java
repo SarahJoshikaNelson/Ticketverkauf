@@ -1,6 +1,7 @@
 package org.acme.ball.service;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -22,10 +23,12 @@ import org.acme.ball.entity.TicketOrder;
 import org.acme.ball.repository.TicketOrderRepository;
 
 /**
- * Guests without account, password or codes to type. "Meine Tickets" shows all orders of an e-mail
- * address once the guest proved the address by clicking a link that only arrives in that mailbox:
+ * Guests without account or password. "Meine Tickets" shows all orders of an e-mail address once the
+ * guest proved the address with something that only arrives in that mailbox:
  * <ul>
- *   <li>a login link ({@code #meine-tickets?login=<token>}, {@value #LINK_MINUTES} minutes, single use), or</li>
+ *   <li>the 6-digit code from the login mail, typed into the login dialog ({@value #LINK_MINUTES} minutes,
+ *       single use, at most {@value #MAX_CODE_ATTEMPTS} wrong tries), or</li>
+ *   <li>the one-click link in the same mail ({@code #meine-tickets?login=<token>}), or</li>
  *   <li>the order confirmation link, which carries the order's {@code emailKey} (never sent to the browser
  *       that placed the order, so ordering with someone else's address grants nothing).</li>
  * </ul>
@@ -36,6 +39,7 @@ import org.acme.ball.repository.TicketOrderRepository;
 public class GuestAuthService {
 
     static final int LINK_MINUTES = 30;
+    static final int MAX_CODE_ATTEMPTS = 5;
     static final int MAX_LINKS_PER_EMAIL = 3;
     static final int MAX_REQUESTS_PER_IP = 10;
     static final Duration WINDOW = Duration.ofMinutes(10);
@@ -59,7 +63,10 @@ public class GuestAuthService {
         this.orders = orders;
     }
 
-    /** E-mails a one-click login link (older links of the address stop working). A failed mail rolls back. */
+    /**
+     * E-mails a login code and a one-click link (older ones of the address stop working). A failed mail
+     * rolls back.
+     */
     @Transactional
     public void requestLink(String name, String email, String clientIp, Instant now) {
         String n = name == null ? "" : name.strip();
@@ -73,18 +80,51 @@ public class GuestAuthService {
         limitIp(clientIp == null ? "unknown" : clientIp, now);
         if (GuestLoginLink.count("email = ?1 and createdAt > ?2", address, now.minus(WINDOW)) >= MAX_LINKS_PER_EMAIL) {
             throw new ApiException(429, "TOO_MANY_LINKS",
-                "Wir haben dir gerade schon einen Link geschickt. Bitte schau in dein Postfach (auch im Spam-Ordner).");
+                "Wir haben dir gerade schon einen Code geschickt. Bitte schau in dein Postfach (auch im Spam-Ordner) "
+                    + "oder versuche es in ein paar Minuten erneut.");
         }
         GuestLoginLink.update("used = true where email = ?1 and used = false", address);
         String token = randomToken();
+        String code = String.format("%06d", random.nextInt(1_000_000));
         GuestLoginLink link = new GuestLoginLink();
         link.email = address;
         link.name = n;
         link.tokenHash = sha256Hex(token);
+        link.codeHash = codeHash(address, code);
         link.createdAt = now;
         link.expiresAt = now.plus(Duration.ofMinutes(LINK_MINUTES));
         link.persist();
-        mail.sendGuestLoginLink(n, address, token);
+        mail.sendGuestLoginLink(n, address, token, code);
+    }
+
+    /**
+     * Opens a session from the code typed in the login dialog (401 {@code INVALID_CODE} when wrong,
+     * used or expired). Wrong tries are counted even though the request fails; after
+     * {@value #MAX_CODE_ATTEMPTS} the code is dead and the guest needs a new one.
+     */
+    @Transactional(dontRollbackOn = ApiException.class)
+    public GuestSessionDto fromCode(String email, String code, Instant now) {
+        String address = normalise(email);
+        String digits = code == null ? "" : code.replaceAll("\\s", "");
+        if (address.isEmpty() || !digits.matches("\\d{6}")) {
+            throw invalidCode();
+        }
+        GuestLoginLink link = GuestLoginLink.<GuestLoginLink>find(
+                "email = ?1 and used = false and expiresAt > ?2 order by createdAt desc", address, now)
+            .withLock(LockModeType.PESSIMISTIC_WRITE) // parallel wrong guesses must all count
+            .firstResultOptional()
+            .filter(l -> l.attempts < MAX_CODE_ATTEMPTS)
+            .orElseThrow(GuestAuthService::invalidCode);
+        if (!MessageDigest.isEqual(link.codeHash.getBytes(StandardCharsets.UTF_8),
+                codeHash(address, digits).getBytes(StandardCharsets.UTF_8))) {
+            link.attempts++;
+            if (link.attempts >= MAX_CODE_ATTEMPTS) {
+                link.used = true;
+            }
+            throw invalidCode();
+        }
+        link.used = true;
+        return newSession(link.email, link.name, now);
     }
 
     /** Opens a session from a login link (401 {@code INVALID_LINK} when unknown, used or expired). */
@@ -161,6 +201,14 @@ public class GuestAuthService {
         byte[] key = new byte[32];
         random.nextBytes(key);
         return B64.encodeToString(key);
+    }
+
+    private static ApiException invalidCode() {
+        return ApiException.unauthorized("INVALID_CODE", "Falscher oder abgelaufener Code. Bitte versuche es erneut.");
+    }
+
+    private static String codeHash(String address, String code) {
+        return sha256Hex(address + ":" + code);
     }
 
     private static ApiException invalidLink() {

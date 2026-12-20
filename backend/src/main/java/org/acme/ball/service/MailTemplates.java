@@ -246,24 +246,35 @@ public class MailTemplates {
             text.toString(), images);
     }
 
-    // ---- Guest login link ("Meine Tickets") ---------------------------------------------------------
+    // ---- Guest login: code + link ("Meine Tickets") ------------------------------------------------
 
-    public static final String GUEST_LINK_SUBJECT = "Deine Tickets ansehen – Maturaball HTL Leonding";
+    public static final String GUEST_LINK_SUBJECT = "Dein Bestätigungscode – Maturaball HTL Leonding";
 
-    public Content guestLoginLink(String name, String token) {
+    public Content guestLoginLink(String name, String token, String code) {
         String link = link("meine-tickets?login=" + enc(token));
+        String spaced = code.substring(0, 3) + " " + code.substring(3);
+        String codeBox = TABLE + " bgcolor=\"" + SURFACE + "\" style=\"margin:8px 0 20px;background:" + SURFACE + ";"
+            + "border-radius:12px;border-collapse:separate\"><tr><td align=\"center\" style=\"padding:20px 18px\">"
+            + "<div style=\"font:500 12px/1.4 " + FONT + ";color:" + MUTED + "\">Dein Bestätigungscode</div>"
+            + "<div style=\"margin-top:6px;font:700 34px/1.2 " + FONT + ";letter-spacing:.18em;color:" + INK + ";"
+            + NUM + "\">" + esc(spaced) + "</div></td></tr></table>";
         String html = card(badge()
             + h1("Hallo " + esc(name) + ".")
-            + p("Ein Klick, und du siehst unter „Meine Tickets“ alle Bestellungen und Tickets zu deiner E-Mail-Adresse.")
+            + p("Gib diesen Code im Login-Fenster ein, um deinen Gastzugang zu aktivieren. Danach siehst du unter "
+                + "„Meine Tickets“ alle Bestellungen und Tickets zu deiner E-Mail-Adresse.")
+            + codeBox
+            + muted("Oder ohne Code direkt öffnen:", "0")
             + button(link, "Meine Tickets öffnen")
-            + muted("Button funktioniert nicht? <a href=\"" + esc(link) + "\" style=\"color:" + MUTED
-                + ";word-break:break-all\">" + esc(link) + "</a>", "0 0 6px")
-            + muted("Der Link gilt 30 Minuten und funktioniert einmal. Du hast ihn nicht angefordert? Dann ignoriere "
-                + "diese E-Mail einfach – ohne den Link sieht niemand deine Tickets.", "0"));
-        String text = "Hallo " + name + ".\n\nMeine Tickets öffnen:\n" + link + "\n\n"
-            + "Der Link gilt 30 Minuten und funktioniert einmal. Du hast ihn nicht angefordert? Dann ignoriere diese E-Mail.\n"
+            + muted("Code und Button gelten 30 Minuten und funktionieren einmal. Du hast das nicht angefordert? "
+                + "Dann ignoriere diese E-Mail einfach – ohne den Code sieht niemand deine Tickets.", "0"));
+        String text = "Hallo " + name + ".\n\nDein Bestätigungscode: " + spaced + "\n\n"
+            + "Gib ihn im Login-Fenster ein, um deinen Gastzugang zu aktivieren. Oder öffne direkt Meine Tickets:\n"
+            + link + "\n\n"
+            + "Code und Link gelten 30 Minuten und funktionieren einmal. Du hast das nicht angefordert? Dann ignoriere "
+            + "diese E-Mail.\n"
             + textFooter();
-        return new Content(GUEST_LINK_SUBJECT, layout("Meine Tickets", "Ein Klick zu deinen Tickets.", List.of(html)),
+        return new Content(GUEST_LINK_SUBJECT,
+            layout("Dein Bestätigungscode", "Dein Code: " + spaced + " – gültig 30 Minuten.", List.of(html)),
             text, List.of());
     }
 

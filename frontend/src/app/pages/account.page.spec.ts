@@ -57,7 +57,7 @@ describe('Meine Tickets', () => {
     expect(TestBed.inject(ModalService).state()?.kind).toBe('login');
   });
 
-  it("an unconfirmed guest gets the login link automatically and sees this browser's orders at once", async () => {
+  it("an unconfirmed guest gets the login code automatically and sees this browser's orders at once", async () => {
     auth.continueAsGuest('Oma Huber', 'oma@example.invalid');
     const { fixture, el } = render([
       order('BALL-AAAA0001', { status: 'paid', email: 'oma@example.invalid' }),
@@ -70,10 +70,31 @@ describe('Meine Tickets', () => {
     await flush();
     fixture.detectChanges();
 
-    expect(el.querySelector('.code-panel')!.textContent).toContain('Wir haben dir einen Link an');
-    expect(el.querySelector('input[name=code]')).toBeNull();
+    expect(el.querySelector('.code-panel')!.textContent).toContain(
+      'Wir haben einen 6-stelligen Code an',
+    );
+    expect(el.querySelector('input[name=code]')).not.toBeNull();
     expect(el.querySelectorAll('.order-card').length).toBe(1);
     expect(el.textContent).not.toContain('Du hast noch keine Tickets');
+
+    // Typing the code confirms the address and loads all its orders
+    const form = el.querySelector<HTMLFormElement>('.account-code-form')!;
+    (form.elements.namedItem('code') as HTMLInputElement).value = '123456';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    http
+      .expectOne((r) => r.url.endsWith('/auth/guest/verify'))
+      .flush({ token: 'S', name: 'Oma Huber', email: 'oma@example.invalid', expiresAt: 'x' });
+    await flush();
+    http
+      .expectOne((r) => r.url.endsWith('/my-orders'))
+      .flush([
+        order('BALL-AAAA0001', { status: 'paid', email: 'oma@example.invalid' }),
+        order('BALL-AAAA0002', { email: 'oma@example.invalid' }),
+      ]);
+    await flush();
+    fixture.detectChanges();
+    expect(el.querySelector('.code-panel')).toBeNull();
+    expect(el.querySelectorAll('.order-card').length).toBe(2);
 
     // Opening the page again in this tab does not send another mail
     render([]);

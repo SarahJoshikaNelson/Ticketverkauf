@@ -9,7 +9,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** A one-click login link e-mailed to a guest ("Meine Tickets"). Single use; stored only as a hash. */
+/**
+ * A guest login e-mailed to a guest: a 6-digit code to type in the login dialog plus a one-click link
+ * ("Meine Tickets"). Single use; both are stored only as hashes. Wrong codes count in {@link #attempts}.
+ */
 @Entity
 @Table(name = "guest_login_link")
 public class GuestLoginLink extends PanacheEntityBase {
@@ -27,6 +30,14 @@ public class GuestLoginLink extends PanacheEntityBase {
 
     @Column(name = "token_hash", nullable = false, unique = true, length = 64)
     public String tokenHash;
+
+    /** SHA-256 of {@code email + ":" + code}. */
+    @Column(name = "code_hash", nullable = false, length = 64)
+    public String codeHash;
+
+    /** Wrong codes typed for this login; it stops working after {@code GuestAuthService.MAX_CODE_ATTEMPTS}. */
+    @Column(nullable = false)
+    public int attempts;
 
     @Column(name = "created_at", nullable = false)
     public Instant createdAt;

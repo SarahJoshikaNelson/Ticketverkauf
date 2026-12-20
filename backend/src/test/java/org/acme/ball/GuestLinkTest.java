@@ -25,8 +25,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Guests without account or code to type: one click on a link from their mailbox (login link or
- * the order confirmation link) shows all orders of the address in "Meine Tickets". Typing or ordering
+ * Guests without account: the code or link from the login mail (or the order confirmation link)
+ * shows all orders of the address in "Meine Tickets". Typing or ordering
  * with someone else's address grants nothing.
  */
 @QuarkusTest
@@ -93,6 +93,52 @@ class GuestLinkTest {
             .body("amount", comparesEqualTo(new BigDecimal("25.00")));
         // The link works once
         useLink(m.group(1)).statusCode(401).body("code", equalTo("INVALID_LINK"));
+    }
+
+    private static final Pattern CODE = Pattern.compile("Bestätigungscode: (\\d{3}) (\\d{3})");
+
+    private static ValidatableResponse verify(String email, String code) {
+        return given().contentType(ContentType.JSON).body(Map.of("email", email, "code", code))
+            .post("/api/auth/guest/verify").then();
+    }
+
+    @Test
+    void theCodeFromTheMailSignsTheGuestInOnce() throws InterruptedException {
+        String a = order("eva@example.invalid").path("id");
+        requestLink("Eva Berger", "eva@example.invalid").statusCode(204);
+        awaitMail("eva@example.invalid", 2);
+        Matcher m = CODE.matcher(lastText("eva@example.invalid"));
+        assertTrue(m.find(), "code in the mail");
+        String code = m.group(1) + m.group(2);
+        String wrong = code.equals("000000") ? "000001" : "000000";
+
+        verify("eva@example.invalid", wrong).statusCode(401).body("code", equalTo("INVALID_CODE"));
+        verify("other@example.invalid", code).statusCode(401).body("code", equalTo("INVALID_CODE"));
+        // Case and spaces don't matter
+        String session = verify(" EVA@example.invalid ", m.group(1) + " " + m.group(2)).statusCode(200)
+            .body("email", equalTo("eva@example.invalid")).body("name", equalTo("Eva Berger"))
+            .extract().path("token");
+        given().header(HEADER, session).get("/api/my-orders").then().statusCode(200).body("id", equalTo(List.of(a)));
+        // Single use
+        verify("eva@example.invalid", code).statusCode(401);
+    }
+
+    @Test
+    void theCodeDiesAfterFiveWrongTries() throws InterruptedException {
+        requestLink("Finn", "finn@example.invalid").statusCode(204);
+        awaitMail("finn@example.invalid", 1);
+        Matcher m = CODE.matcher(lastText("finn@example.invalid"));
+        assertTrue(m.find());
+        String code = m.group(1) + m.group(2);
+        int tried = 0;
+        for (int guess = 0; tried < 5; guess++) {
+            String g = String.format("%06d", guess);
+            if (g.equals(code)) continue;
+            verify("finn@example.invalid", g).statusCode(401);
+            tried++;
+        }
+        verify("finn@example.invalid", code).statusCode(401).body("code", equalTo("INVALID_CODE"));
+        verify("finn@example.invalid", "12a456").statusCode(401);
     }
 
     @Test

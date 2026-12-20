@@ -120,10 +120,22 @@ export class AuthService {
     this.me.set(this.guestMe(profile));
   }
 
-  /** E-mails the one-click login link for "Meine Tickets" to the guest's address. */
+  /** E-mails the login code (and link) for "Meine Tickets" to the stored guest's address. */
   async requestGuestLink(): Promise<void> {
     const p = this.guestProfile();
     if (p) await this.api.guestLink(p.name, p.email);
+  }
+
+  /** Login dialog, step 1: e-mails a 6-digit code to `email`; nobody is signed in yet. */
+  async requestGuestCode(name: string, email: string): Promise<void> {
+    await this.api.guestLink(name.trim(), email.trim().toLowerCase());
+  }
+
+  /** Login dialog, step 2: the code proves the address; the guest is signed in with it. */
+  async verifyGuestCode(email: string, code: string): Promise<void> {
+    this.adoptGuestSession(
+      await this.api.guestVerifyCode(email.trim().toLowerCase(), code.replace(/\s/g, '')),
+    );
   }
 
   /** The login link from the e-mail was opened: the guest is signed in with a confirmed address. */

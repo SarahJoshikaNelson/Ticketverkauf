@@ -47,9 +47,9 @@ public class MailService {
         delivery.send(order.email, content);
     }
 
-    /** One-click login link for a guest's "Meine Tickets" (no order attached). */
-    public void sendGuestLoginLink(String name, String email, String token) {
-        MailTemplates.Content content = templates.guestLoginLink(name, token);
+    /** Guest login: the 6-digit code plus a one-click link to "Meine Tickets" (no order attached). */
+    public void sendGuestLoginLink(String name, String email, String token, String code) {
+        MailTemplates.Content content = templates.guestLoginLink(name, token, code);
         log(MailKind.GUEST_LINK, content.subject(), email, null);
         delivery.send(email, content);
     }

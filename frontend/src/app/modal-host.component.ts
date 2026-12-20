@@ -1,4 +1,14 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { Router } from '@angular/router';
 import { AdminStore } from './core/admin.store';
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from './core/api.service';
@@ -12,6 +22,9 @@ import { ToastService } from './core/toast.service';
 import { IconDirective } from './layout/icon.directive';
 import { MEMORIES } from './pages/memories';
 import { StatusBadgeComponent } from './pages/status-badge.component';
+
+/** "Code erneut senden" waits this long (the server allows 3 codes per address in 10 minutes). */
+const RESEND_COOLDOWN_SECONDS = 60;
 
 /**
  * Every dialog of the prototype, rendered into #modal-root. All markup stays in this one template so
@@ -27,7 +40,7 @@ import { StatusBadgeComponent } from './pages/status-badge.component';
         <section
           class="modal"
           [class.wide]="modal.wide()"
-          [class.split]="st.kind === 'login'"
+          [class.split]="st.kind === 'login' && guestStep() === 'form'"
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-title"
@@ -37,55 +50,117 @@ import { StatusBadgeComponent } from './pages/status-badge.component';
           </button>
           @switch (st.kind) {
             @case ('login') {
-              <span class="eyebrow">Dein Zugang</span>
-              <h2 id="modal-title">Willkommen im <span class="serif">Team.</span></h2>
-              <div class="choice-grid login-choice">
-                <div class="choice login-option guest-login">
-                  <svg ballIcon="user"></svg>
-                  <h3>Als Gast fortfahren</h3>
-                  <p>
-                    Ohne Konto und ohne Passwort – Tickets zum Normalpreis ({{
-                      inventory.data() ? money(inventory.prices().standing) : '€ 25,00'
-                    }}).
-                  </p>
-                  <form class="guest-form" (submit)="submitGuest($event)">
-                    <label class="field"
-                      ><span>Vor- und Nachname</span
-                      ><input
-                        name="name"
-                        required
-                        maxlength="100"
-                        autocomplete="name"
-                        placeholder="Dein vollständiger Name"
-                    /></label>
-                    <label class="field"
-                      ><span>E-Mail-Adresse</span
-                      ><input
-                        name="email"
-                        type="email"
-                        required
-                        maxlength="180"
-                        autocomplete="email"
-                        placeholder="du@example.at"
-                    /></label>
-                    <button class="button light full" type="submit">Weiter als Gast</button>
-                  </form>
+              @if (guestStep() === 'form') {
+                <span class="eyebrow">Dein Zugang</span>
+                <h2 id="modal-title">Willkommen im <span class="serif">Team.</span></h2>
+                <div class="choice-grid login-choice">
+                  <div class="choice login-option guest-login">
+                    <svg ballIcon="user"></svg>
+                    <h3>Als Gast fortfahren</h3>
+                    <p>
+                      Ohne Konto und ohne Passwort – Tickets zum Normalpreis ({{
+                        inventory.data() ? money(inventory.prices().standing) : '€ 25,00'
+                      }}).
+                    </p>
+                    <form class="guest-form" (submit)="submitGuest($event)">
+                      <label class="field"
+                        ><span>Vor- und Nachname</span
+                        ><input
+                          name="name"
+                          required
+                          maxlength="100"
+                          autocomplete="name"
+                          placeholder="Dein vollständiger Name"
+                          [value]="guestName()"
+                      /></label>
+                      <label class="field"
+                        ><span>E-Mail-Adresse</span
+                        ><input
+                          name="email"
+                          type="email"
+                          required
+                          maxlength="180"
+                          autocomplete="email"
+                          placeholder="du@example.at"
+                          [value]="guestEmail()"
+                      /></label>
+                      <button class="button light full" type="submit" [disabled]="busy()">
+                        {{ busy() ? 'Code wird gesendet …' : 'Code per E-Mail senden' }}
+                      </button>
+                      <div class="guest-hint">
+                        <svg ballIcon="mail"></svg>
+                        <span
+                          >Wir senden dir einen Bestätigungscode an deine E-Mail-Adresse, um deinen
+                          Gastzugang zu aktivieren.</span
+                        >
+                      </div>
+                      @if (guestError()) {
+                        <div class="error guest-error" role="alert">{{ guestError() }}</div>
+                      }
+                    </form>
+                  </div>
+                  <div class="choice login-option">
+                    <svg ballIcon="shield"></svg>
+                    <h3>Als HTL-Schüler:in anmelden</h3>
+                    <p>
+                      Mit deinem HTL-Leonding-Account anmelden und 1× vergünstigtes Schüler-Ticket
+                      um
+                      {{ inventory.data() ? money(inventory.prices().standingStudent) : '€ 23,00' }}
+                      sichern (sowie Admin-Zugang für das Ballkomitee).
+                    </p>
+                    <button class="button full" (click)="loginWithKeycloak()" [disabled]="busy()">
+                      Mit HTL-Account anmelden
+                    </button>
+                  </div>
                 </div>
-                <div class="choice login-option">
-                  <svg ballIcon="shield"></svg>
-                  <h3>Als HTL-Schüler:in anmelden</h3>
-                  <p>
-                    Mit deinem HTL-Leonding-Account anmelden und 1× vergünstigtes Schüler-Ticket um
+              } @else {
+                <span class="eyebrow">Schritt 2 von 2 · E-Mail bestätigen</span>
+                <h2 id="modal-title">Fast <span class="serif">geschafft!</span></h2>
+                <p class="code-intro">
+                  Wir haben einen 6-stelligen Code an <strong>{{ guestEmail() }}</strong> gesendet.
+                  Bitte gib ihn hier ein, um fortzufahren.
+                </p>
+                <form class="guest-code-form" (submit)="submitCode($event)">
+                  <label class="field"
+                    ><span>Bestätigungscode</span
+                    ><input
+                      id="guest-code"
+                      class="code-input"
+                      name="code"
+                      required
+                      inputmode="numeric"
+                      autocomplete="one-time-code"
+                      pattern="\\s*\\d{3}\\s?\\d{3}\\s*"
+                      maxlength="7"
+                      placeholder="000000"
+                      title="Der Code besteht aus 6 Ziffern."
+                      [attr.aria-invalid]="guestError() ? 'true' : null"
+                      aria-describedby="guest-code-error"
+                  /></label>
+                  <div id="guest-code-error" class="error guest-error" role="alert">
+                    {{ guestError() }}
+                  </div>
+                  <button class="button full" type="submit" [disabled]="busy()">
+                    {{ busy() ? 'Wird geprüft …' : 'Code bestätigen & einloggen' }}
+                  </button>
+                </form>
+                <div class="code-actions">
+                  <button
+                    class="text-link"
+                    type="button"
+                    (click)="resendCode()"
+                    [disabled]="busy() || cooldown() > 0"
+                  >
                     {{
-                      inventory.data() ? money(inventory.prices().standingStudent) : '€ 23,00'
-                    }}
-                    sichern (sowie Admin-Zugang für das Ballkomitee).
-                  </p>
-                  <button class="button full" (click)="loginWithKeycloak()" [disabled]="busy()">
-                    Mit HTL-Account anmelden
+                      cooldown() > 0
+                        ? 'Code erneut senden (' + cooldown() + ' s)'
+                        : 'Code erneut senden'
+                    }}</button><button class="text-link" type="button" (click)="changeEmail()">
+                    E-Mail-Adresse ändern
                   </button>
                 </div>
-              </div>
+                <p class="code-spam">Keine E-Mail da? Schau auch im Spam-Ordner nach.</p>
+              }
             }
             @case ('legal') {
               <span class="eyebrow">Transparent bis ins Detail</span>
@@ -366,6 +441,16 @@ export class ModalHostComponent {
   private readonly router = inject(Router);
 
   readonly busy = signal(false);
+
+  // Guest login: 'form' = name + e-mail, 'code' = 6-digit code from the mail.
+  readonly guestStep = signal<'form' | 'code'>('form');
+  readonly guestName = signal('');
+  readonly guestEmail = signal('');
+  readonly guestError = signal('');
+  /** Seconds until "Code erneut senden" works again. */
+  readonly cooldown = signal(0);
+  private cooldownTimer: ReturnType<typeof setInterval> | undefined;
+  private readonly injector = inject(Injector);
   readonly memories = MEMORIES;
   readonly money = money;
   readonly typeLabel = typeLabel;
@@ -392,8 +477,11 @@ export class ModalHostComponent {
       this.modal.state();
       untracked(() => {
         this.busy.set(false);
+        this.guestStep.set('form');
+        this.guestError.set('');
       });
     });
+    inject(DestroyRef).onDestroy(() => clearInterval(this.cooldownTimer));
   }
 
   onOverlayClick(event: MouseEvent): void {
@@ -433,22 +521,100 @@ export class ModalHostComponent {
     else await this.auth.login(location.hash || '#home');
   }
 
-  /**
-   * "Weiter als Gast": signs in with name + e-mail (no account, no password). From the checkout the
-   * booking continues with both filled in.
-   */
+  /** Guest login, step 1: e-mails a 6-digit code, then the dialog asks for it. */
   async submitGuest(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     const data = new FormData(event.target as HTMLFormElement);
     const name = String(data.get('name') ?? '').trim();
     const email = String(data.get('email') ?? '').trim();
     if (!name || !email) return;
+    this.guestName.set(name);
+    this.guestEmail.set(email.toLowerCase());
+    if (await this.sendCode()) {
+      this.guestStep.set('code');
+      this.focusCode();
+    }
+  }
+
+  /** Guest login, step 2: the code signs the guest in; from the checkout the booking continues. */
+  async submitCode(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (this.busy()) return;
+    const input = (event.target as HTMLFormElement).elements.namedItem('code') as HTMLInputElement;
+    const code = input.value.replace(/\s/g, '');
+    this.busy.set(true);
+    this.guestError.set('');
+    try {
+      await this.auth.verifyGuestCode(this.guestEmail(), code);
+    } catch (err) {
+      const e = ApiError.from(err);
+      this.guestError.set(
+        e.status === 0
+          ? NETWORK_ERROR_MESSAGE
+          : e.status === 401
+            ? 'Falscher oder abgelaufener Code. Bitte versuche es erneut.'
+            : e.message,
+      );
+      this.busy.set(false);
+      input.select();
+      return;
+    }
     const checkout = this.modal.loginPurpose === 'checkout';
-    this.auth.continueAsGuest(name, email);
     this.booking.chooseGuest();
     this.modal.close();
-    this.toast.show(`Angemeldet als ${name}.`);
+    this.toast.show(`Angemeldet als ${this.guestName()}.`);
     if (checkout && this.booking.step() === 1) await this.booking.next();
+  }
+
+  async resendCode(): Promise<void> {
+    if (this.cooldown() > 0) return;
+    if (await this.sendCode()) {
+      this.toast.show(`Neuer Code an ${this.guestEmail()} gesendet.`);
+      this.focusCode();
+    }
+  }
+
+  /** Back to name + e-mail (both stay filled in). */
+  changeEmail(): void {
+    this.guestError.set('');
+    this.guestStep.set('form');
+    afterNextRender(
+      () => document.querySelector<HTMLInputElement>('#modal-root input[name=email]')?.select(),
+      { injector: this.injector },
+    );
+  }
+
+  /** Requests a code; errors (rate limit, mail down) show in the dialog. Starts the resend cooldown. */
+  private async sendCode(): Promise<boolean> {
+    if (this.busy()) return false;
+    this.busy.set(true);
+    this.guestError.set('');
+    try {
+      await this.auth.requestGuestCode(this.guestName(), this.guestEmail());
+      this.startCooldown();
+      return true;
+    } catch (err) {
+      const e = ApiError.from(err);
+      this.guestError.set(e.status === 0 ? NETWORK_ERROR_MESSAGE : e.message);
+      return false;
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private startCooldown(): void {
+    clearInterval(this.cooldownTimer);
+    this.cooldown.set(RESEND_COOLDOWN_SECONDS);
+    this.cooldownTimer = setInterval(() => {
+      this.cooldown.update((s) => Math.max(0, s - 1));
+      if (this.cooldown() === 0) clearInterval(this.cooldownTimer);
+    }, 1000);
+  }
+
+  private focusCode(): void {
+    afterNextRender(() => document.getElementById('guest-code')?.focus(), {
+      injector: this.injector,
+    });
   }
 
   async markPaid(id: string, method: PaymentMethod): Promise<void> {

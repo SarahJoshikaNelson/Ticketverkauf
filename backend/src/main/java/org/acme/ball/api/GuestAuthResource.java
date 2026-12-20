@@ -6,6 +6,7 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.Context;
 import java.time.Instant;
+import org.acme.ball.dto.GuestCodeRequest;
 import org.acme.ball.dto.GuestFromOrderRequest;
 import org.acme.ball.dto.GuestLinkRequest;
 import org.acme.ball.dto.GuestSessionDto;
@@ -14,7 +15,7 @@ import org.acme.ball.service.GuestAuthService;
 import org.jboss.resteasy.reactive.ResponseStatus;
 
 /**
- * Guests without account: one click on a link from their mailbox confirms the address, then
+ * Guests without account: the code (or the link) from the login mail confirms the address, then
  * "Meine Tickets" shows every order of it.
  */
 @Path("/api/auth/guest")
@@ -28,13 +29,20 @@ public class GuestAuthResource {
         this.guests = guests;
     }
 
-    /** 204: a login link ({@code #meine-tickets?login=…}) is on its way; 429 when asked too often. */
+    /** 204: a login mail (6-digit code + link {@code #meine-tickets?login=…}) is on its way; 429 when asked too often. */
     @POST
     @Path("/link")
     @ResponseStatus(204)
     public void requestLink(GuestLinkRequest r, @Context HttpServerRequest http) {
         String ip = http.remoteAddress() == null ? null : http.remoteAddress().hostAddress();
         guests.requestLink(r == null ? null : r.name(), r == null ? null : r.email(), ip, Instant.now());
+    }
+
+    /** Code typed in the login dialog: 200 with a session; 401 {@code INVALID_CODE}. */
+    @POST
+    @Path("/verify")
+    public GuestSessionDto fromCode(GuestCodeRequest r) {
+        return guests.fromCode(r == null ? null : r.email(), r == null ? null : r.code(), Instant.now());
     }
 
     /** Login link clicked: 200 with a session for {@code X-Guest-Session}; 401 {@code INVALID_LINK}. */

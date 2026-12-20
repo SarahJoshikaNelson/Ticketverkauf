@@ -125,10 +125,19 @@ export class ApiService {
     );
   }
 
-  /** E-mails a one-click login link for "Meine Tickets" (429 when asked too often). */
+  /** E-mails the 6-digit login code (plus a one-click link) for the guest login (429 when asked too often). */
   guestLink(name: string, email: string): Promise<void> {
     return this.call(
       firstValueFrom(this.http.post<void>(`${this.base}/auth/guest/link`, { name, email })),
+    );
+  }
+
+  /** The code from the login mail was typed: a session for the confirmed address (401 `INVALID_CODE`). */
+  guestVerifyCode(email: string, code: string): Promise<GuestSession> {
+    return this.call(
+      firstValueFrom(
+        this.http.post<GuestSession>(`${this.base}/auth/guest/verify`, { email, code }),
+      ),
     );
   }
 
