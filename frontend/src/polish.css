@@ -889,3 +889,172 @@ summary:focus-visible {
   min-height: 1.5em;
   margin: 8px 0 0;
 }
+
+.photo-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.photo-pages select,
+.photo-pages input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  padding: 8px;
+}
+.photo-pages input {
+  width: 3.5rem;
+  min-height: 44px;
+  padding-inline: 3px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 1rem;
+}
+/* Gallery photos have their own layout, independent from the cropped home cards. */
+.gallery-grid {
+  --gutter: clamp(8px, 1vw, 16px);
+  display: block;
+  scroll-margin-top: 110px;
+}
+.gallery-grid > .photo-pages {
+  justify-content: center;
+  margin: clamp(24px, 3vw, 40px) auto 0;
+  max-width: 24rem;
+}
+.photo-album + .photo-album {
+  margin-top: 40px;
+}
+.photo-album h2 {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 0 0 16px;
+  font-size: clamp(1.35rem, 2vw, 1.75rem);
+}
+.photo-album h2::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.photo-row {
+  display: flex;
+  align-items: center;
+  gap: var(--gutter);
+}
+.photo-row + .photo-row {
+  margin-top: var(--gutter);
+}
+.gallery-photo {
+  min-width: 0;
+  flex: var(--photo-ratio) 1 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.gallery-photo img {
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+.gallery-photo:only-child {
+  max-width: 860px;
+  margin-inline: auto;
+}
+.gallery-photo.portrait:only-child {
+  max-width: 440px;
+}
+@media (min-width: 651px) {
+  /* A 3:2 feature beside two stacked 3:2 frames, accounting for the middle gap. */
+  .landscape-trio:nth-of-type(3n + 1) {
+    --side: calc((100% - 2.5 * var(--gutter)) / 3);
+    display: grid;
+    grid-template-columns: 1fr var(--side);
+  }
+  .landscape-trio:nth-of-type(6n + 1) > :first-child {
+    grid-row: span 2;
+  }
+  .landscape-trio:nth-of-type(6n + 4) {
+    grid-template-columns: var(--side) 1fr;
+  }
+  .landscape-trio:nth-of-type(6n + 4) > :last-child {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+}
+@media (max-width: 850px) {
+  .photo-row {
+    flex-wrap: wrap;
+  }
+  .photo-row:has(.portrait) > .gallery-photo {
+    flex: 1 1 100%;
+  }
+  .photo-row:has(.portrait) > .portrait {
+    flex-basis: calc((100% - var(--gutter)) / 2);
+    max-width: 440px;
+    margin-inline: auto;
+  }
+}
+@media (max-width: 650px) {
+  .gallery-photo {
+    flex: 1 1 100%;
+  }
+  .landscape-trio > :not(:first-child) {
+    flex-basis: calc((100% - var(--gutter)) / 2);
+  }
+}
+.photo-pages > div,
+.photo-pages label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.photo-pages > div {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.photo-controls {
+  display: flex;
+  gap: 10px;
+}
+.modal .photo-title {
+  overflow-wrap: anywhere;
+  padding-right: 32px;
+}
+.memory-card {
+  background: #39070d;
+}
+@media (max-width: 650px) {
+  html:has(.mobile-menu.open),
+  body:has(.mobile-menu.open) {
+    background: var(--primary);
+  }
+  body:has(.mobile-menu.open) {
+    overflow: hidden;
+  }
+}
+
+.lightbox-image {
+  max-height: min(55dvh, 560px);
+}
+@media (max-width: 650px) {
+  .photo-pages > div {
+    width: 100%;
+    font-size: 0.875rem;
+  }
+  .photo-pages > div,
+  .photo-pages label {
+    gap: 4px;
+  }
+  .photo-pages .button {
+    padding-inline: 7px;
+  }
+  .photo-pages select {
+    max-width: 64vw;
+    padding-inline: 4px;
+  }
+}

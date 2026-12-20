@@ -7,6 +7,7 @@ import { ConfigStore } from './config.store';
 import { scrollTop } from './format';
 import { InventoryStore } from './inventory.store';
 import { Draft, Seat, TicketType, User } from './models';
+import { randomId } from './random-id';
 import { SessionService } from './session.service';
 import { ToastService } from './toast.service';
 
@@ -364,7 +365,7 @@ export class BookingStore {
     };
     const bodyKey = JSON.stringify(body);
     if (bodyKey !== this.idempotentBody || !this.idempotencyKey) {
-      this.idempotencyKey = crypto.randomUUID();
+      this.idempotencyKey = randomId();
       this.idempotentBody = bodyKey;
     }
 

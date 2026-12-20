@@ -90,7 +90,7 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                           {{
                             type === 'seated'
                               ? 'Mit eigenem Platz im Saal deiner Wahl.'
-                              : 'Freier Zugang zum Ball und zur Tanzfläche.'
+                              : 'Ohne reservierten Sitzplatz.'
                           }}
                         </p>
                         <strong>{{ money(inventory.prices()[type]) }}</strong>

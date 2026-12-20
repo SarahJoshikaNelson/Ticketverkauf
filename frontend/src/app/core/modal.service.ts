@@ -6,7 +6,7 @@ export type ModalState =
   | { kind: 'admin-order'; id: string }
   | { kind: 'payment-confirm'; id: string }
   | { kind: 'cancel-confirm'; id: string }
-  | { kind: 'memory'; index: number };
+  | { kind: 'memory'; index: number; albumOnly?: boolean };
 
 /** Single dialog slot rendered into #modal-root, with the prototype's focus handling. */
 @Injectable({ providedIn: 'root' })

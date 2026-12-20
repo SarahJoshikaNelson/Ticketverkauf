@@ -20,7 +20,7 @@ import { PaymentMethod } from './core/models';
 import { AuthService } from './core/auth.service';
 import { ToastService } from './core/toast.service';
 import { IconDirective } from './layout/icon.directive';
-import { MEMORIES } from './pages/memories';
+import { MEMORIES, PHOTO_CREDIT } from './pages/memories';
 import { StatusBadgeComponent } from './pages/status-badge.component';
 
 /** "Code erneut senden" waits this long (the server allows 3 codes per address in 10 minutes). */
@@ -209,9 +209,9 @@ const RESEND_COOLDOWN_SECONDS = 60;
                   </p>
                   <h3>Eigene Gestaltung</h3>
                   <p>
-                    Fahrzeugmotiv und Ballillustrationen sind eigene SVG-Grafiken. Das Fahrzeug
-                    trägt kein Markenlogo. Das bereitgestellte Moodboard dient als Stilreferenz;
-                    dessen Fahrzeugfoto und Schriftdateien wurden nicht übernommen.
+                    Das Fahrzeugmotiv ist eine eigene SVG-Grafik. Das Fahrzeug trägt kein
+                    Markenlogo. Das bereitgestellte Moodboard dient als Stilreferenz; dessen
+                    Fahrzeugfoto und Schriftdateien wurden nicht übernommen.
                   </p>
                   <h3>Schriften</h3>
                   <p>
@@ -233,13 +233,11 @@ const RESEND_COOLDOWN_SECONDS = 60;
                     >.
                   </p>
                   <h3>Ballfotos &amp; Namen</h3>
+                  <p>Fotos vom Maturaball der HTL Leonding am 6. März 2026 © {{ photoCredit }}</p>
                   <p>
-                    Es werden keine echten Fotos des letzten Balls verwendet. Vor dem Einsetzen sind
-                    die Nutzungsrechte, Bildnachweise und die erforderlichen Freigaben für
-                    Personenaufnahmen zu klären. Der Titel „CARS“ wird ausschließlich typografisch
-                    im Automobil-Thema eingesetzt; es werden keine Filmfiguren, Filmlogos oder
-                    Fahrzeugmarken verwendet. Die finale Titel- und Veranstalterfreigabe steht noch
-                    aus.
+                    Der Titel „CARS“ wird ausschließlich typografisch im Automobil-Thema
+                    eingesetzt; es werden keine Filmfiguren, Filmlogos oder Fahrzeugmarken
+                    verwendet. Die finale Titel- und Veranstalterfreigabe steht noch aus.
                   </p>
                 }
               </div>
@@ -399,29 +397,13 @@ const RESEND_COOLDOWN_SECONDS = 60;
               }
             }
             @case ('memory') {
-              @let i = memoryIndex();
-              <h2 id="modal-title">{{ memories[i].title }}</h2>
-              <img
-                class="lightbox-image"
-                [src]="'assets/' + memories[i].file"
-                alt="Eigene Ballillustration als Fotoplatzhalter"
-              />
-              <p>
-                Illustrationsvorschau · Hier folgt ein freigegebenes Foto des letzten Maturaballs
-                mit Bildnachweis.
-              </p>
-              <div style="display:flex;gap:10px">
-                <button
-                  class="button light compact"
-                  (click)="modal.open({ kind: 'memory', index: (i + 2) % 3 })"
-                >
-                  Vorheriges Motiv</button
-                ><button
-                  class="button light compact"
-                  (click)="modal.open({ kind: 'memory', index: (i + 1) % 3 })"
-                >
-                  Nächstes Motiv
-                </button>
+              @let photo = memories[st.index];
+              <h2 class="photo-title" id="modal-title">{{ photo.title }}</h2>
+              <img class="lightbox-image" [src]="photo.file" [alt]="photo.alt" />
+              <p aria-live="polite">{{ photo.sub }} · © {{ photoCredit }}</p>
+              <div class="photo-controls">
+                <button class="button light compact" (click)="stepPhoto(-1)">Zurück</button>
+                <button class="button light compact" (click)="stepPhoto(1)">Weiter</button>
               </div>
             }
           }
@@ -451,6 +433,7 @@ export class ModalHostComponent {
   readonly cooldown = signal(0);
   private cooldownTimer: ReturnType<typeof setInterval> | undefined;
   private readonly injector = inject(Injector);
+  readonly photoCredit = PHOTO_CREDIT;
   readonly memories = MEMORIES;
   readonly money = money;
   readonly typeLabel = typeLabel;
@@ -462,10 +445,17 @@ export class ModalHostComponent {
     const s = this.modal.state();
     return s?.kind === 'legal' ? s.tab : 'privacy';
   });
-  readonly memoryIndex = computed(() => {
-    const s = this.modal.state();
-    return s?.kind === 'memory' ? s.index : 0;
-  });
+
+  stepPhoto(step: -1 | 1) {
+    const state = this.modal.state();
+    if (state?.kind !== 'memory') return;
+    const photo = this.memories[state.index];
+    const start = state.albumOnly ? photo.albumStart : 0;
+    const count = state.albumOnly ? photo.albumSize : this.memories.length;
+    const index = start + ((state.index - start + step + count) % count);
+    this.modal.state.set({ ...state, index });
+  }
+
   readonly adminOrder = computed(() => {
     const s = this.modal.state();
     return s && 'id' in s ? this.admin.orders().find((o) => o.id === s.id) : undefined;
@@ -494,6 +484,13 @@ export class ModalHostComponent {
     if (event.key === 'Escape') {
       this.modal.close();
       return;
+    }
+    if (this.modal.state()?.kind === 'memory' && !event.altKey && !event.metaKey && !event.ctrlKey) {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        this.stepPhoto(event.key === 'ArrowLeft' ? -1 : 1);
+        return;
+      }
     }
     if (event.key !== 'Tab') return;
     const root = document.getElementById('modal-root');

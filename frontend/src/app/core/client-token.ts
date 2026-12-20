@@ -1,3 +1,5 @@
+import { randomId } from './random-id';
+
 const KEY = 'ball-client-token';
 let fallback: string | null = null;
 
@@ -10,11 +12,11 @@ export function clientToken(): string {
   try {
     let token = sessionStorage.getItem(KEY);
     if (!token) {
-      token = crypto.randomUUID();
+      token = randomId();
       sessionStorage.setItem(KEY, token);
     }
     return token;
   } catch {
-    return (fallback ??= crypto.randomUUID());
+    return (fallback ??= randomId());
   }
 }
