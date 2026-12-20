@@ -15,8 +15,8 @@ const RESUME_KEY = 'ball-booking-resume';
 
 function freshDraft(user: User | null): Draft {
   return {
-    type: 'standing',
-    qty: 1,
+    // Nothing chosen yet: standard tickets and seats are picked independently (and combined).
+    standingQty: 0,
     seats: [],
     hall: 0,
     mode: user ? 'student' : 'guest',
@@ -28,7 +28,11 @@ function freshDraft(user: User | null): Draft {
   };
 }
 
-/** The four-step booking flow. Availability shown to the user is a hint; the server decides. */
+/**
+ * The four-step booking flow. One order may combine standard tickets (`standingQty`) and seats
+ * (`seats`); together they need at least 1 and at most `maxPerOrder` tickets. Availability shown to
+ * the user is a hint; the server decides.
+ */
 @Injectable({ providedIn: 'root' })
 export class BookingStore {
   private readonly api = inject(ApiService);
@@ -66,10 +70,20 @@ export class BookingStore {
     return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
   });
 
-  readonly quantity = computed(() => {
-    const d = this.draft();
-    return d.type === 'seated' ? d.seats.length : d.qty;
-  });
+  /** All tickets in the cart: standard tickets + seats. */
+  readonly quantity = computed(() => this.draft().standingQty + this.draft().seats.length);
+  /** How many tickets can still be added to this order (shared by both kinds). */
+  readonly roomLeft = computed(() => Math.max(0, this.inventory.maxPerOrder() - this.quantity()));
+  /** Highest standard-ticket count right now: order limit minus the seats, and what is left. */
+  readonly maxStanding = computed(() =>
+    Math.max(
+      0,
+      Math.min(
+        this.inventory.maxPerOrder() - this.draft().seats.length,
+        this.inventory.remaining('standing'),
+      ),
+    ),
+  );
   /**
    * One standard ticket at the HTL student price: signed in (student mode), discount not used yet,
    * and wanted. The server checks the same again and computes the real amount.
@@ -77,31 +91,37 @@ export class BookingStore {
   readonly studentTicketActive = computed(() => {
     const d = this.draft();
     return (
-      d.type === 'standing' &&
+      d.standingQty > 0 &&
       d.studentDiscount &&
       d.mode === 'student' &&
-      this.auth.studentDiscountAvailable() &&
-      this.quantity() > 0
+      this.auth.studentDiscountAvailable()
     );
   });
-  /** Tickets at the regular price. */
-  readonly regularTickets = computed(() => this.quantity() - (this.studentTicketActive() ? 1 : 0));
-  readonly ticketTotal = computed(() => {
+  /** Standard tickets at the regular price. */
+  readonly regularTickets = computed(
+    () => this.draft().standingQty - (this.studentTicketActive() ? 1 : 0),
+  );
+  /** Subtotal of the standard tickets (student price included). */
+  readonly standingTotal = computed(() => {
     const prices = this.inventory.prices();
-    const regular = prices[this.draft().type] * this.regularTickets();
+    const regular = prices.standing * this.regularTickets();
     return this.studentTicketActive() ? regular + prices.standingStudent : regular;
   });
+  /** Subtotal of the seats. */
+  readonly seatedTotal = computed(() => this.inventory.prices().seated * this.draft().seats.length);
+  readonly ticketTotal = computed(() => this.standingTotal() + this.seatedTotal());
   readonly printFee = computed(() =>
     this.draft().printed ? this.inventory.printedTicketFee() * this.quantity() : 0,
   );
   readonly total = computed(() => this.ticketTotal() + this.printFee());
+  /** At least one ticket of any kind, within the order limit, and everything still available. */
   readonly selectionAvailable = computed(() => {
     const d = this.draft();
     return (
       this.quantity() > 0 &&
-      (d.type === 'standing'
-        ? d.qty <= this.inventory.remaining('standing')
-        : d.seats.every((s) => !this.inventory.isOccupied(s)))
+      this.quantity() <= this.inventory.maxPerOrder() &&
+      d.standingQty <= this.inventory.remaining('standing') &&
+      d.seats.every((s) => !this.inventory.isOccupied(s))
     );
   });
 
@@ -163,22 +183,37 @@ export class BookingStore {
     this.draft.update((d) => ({ ...d, ...change }));
   }
 
-  startTicket(type: TicketType): void {
+  /**
+   * "Ticket auswählen" on the start page: standard → at least one standard ticket in the cart;
+   * seated → straight to the seat plan. Whatever is already in the cart stays there.
+   */
+  async startTicket(type: TicketType): Promise<void> {
     this.dropHold();
-    this.patch({ type });
+    if (type === 'standing' && this.draft().standingQty === 0 && this.maxStanding() > 0)
+      this.patch({ standingQty: 1 });
     this.step.set(1);
-    this.router.navigateByUrl('/tickets');
+    await this.router.navigateByUrl('/tickets');
+    if (type === 'seated') scrollToSelection('.hall-plan');
   }
 
-  setType(type: TicketType): void {
-    this.dropHold();
-    this.patch({ type });
-    this.conflict.set(null);
-  }
-
+  /** +/- on the standard tickets (0 allowed: an order may consist of seats only). */
   changeQty(delta: number): void {
-    const max = Math.min(this.inventory.maxPerOrder(), this.inventory.remaining('standing'));
-    this.patch({ qty: Math.max(1, Math.min(max, this.draft().qty + delta)) });
+    this.setStandingQty(this.draft().standingQty + delta);
+  }
+
+  setStandingQty(qty: number): void {
+    this.conflict.set(null);
+    this.patch({ standingQty: Math.max(0, Math.min(this.maxStanding(), qty)) });
+  }
+
+  /** Removes one seat from the cart (summary "×"). */
+  removeSeat(seat: Seat): void {
+    this.conflict.set(null);
+    this.patch({
+      seats: this.draft().seats.filter(
+        (s) => !(s.hall === seat.hall && s.table === seat.table && s.seat === seat.seat),
+      ),
+    });
   }
 
   setHall(hall: number): void {
@@ -193,13 +228,16 @@ export class BookingStore {
       (s) => s.hall === seat.hall && s.table === table && s.seat === seatNo,
     );
     if (idx >= 0) this.patch({ seats: d.seats.filter((_, i) => i !== idx) });
-    else if (d.seats.length < this.inventory.maxPerOrder() && !this.inventory.isOccupied(seat))
+    else if (this.roomLeft() > 0 && !this.inventory.isOccupied(seat))
       this.patch({ seats: [...d.seats, seat] });
-    else this.toast.show('Du kannst bis zu 6 Sitzplätze pro Buchung wählen.');
+    else if (this.roomLeft() === 0)
+      this.toast.show(
+        `Pro Buchung sind bis zu ${this.inventory.maxPerOrder()} Tickets möglich (Standard-Tickets und Sitzplätze zusammen).`,
+      );
   }
 
   /**
-   * "Weiter" in step 1. Seated: first holds the chosen seats for this browser session (10 minutes),
+   * "Weiter" in step 1. With seats in the cart: first holds the chosen seats for this browser session (10 minutes),
    * so nobody can take them while the form is filled in; if someone else was faster, stays at the
    * seat plan with a hint.
    */
@@ -207,7 +245,8 @@ export class BookingStore {
     if (!this.selectionAvailable() || this.busy()) return;
     if (!this.presaleOpen()) return;
     const d = this.draft();
-    if (d.type === 'seated') {
+    if (!d.seats.length) this.dropHold();
+    else {
       this.busy.set(true);
       try {
         const res = await this.api.holdSeats(d.seats);
@@ -346,18 +385,17 @@ export class BookingStore {
       return;
     }
     if (!this.presaleOpen()) return;
-    const known = d.type === 'seated' ? d.seats.filter((s) => this.inventory.isOccupied(s)) : [];
+    const known = d.seats.filter((s) => this.inventory.isOccupied(s));
     if (known.length) return this.seatTaken(known);
-    if (d.type === 'standing' && d.qty > this.inventory.remaining('standing'))
-      return this.standingTaken();
+    if (d.standingQty > this.inventory.remaining('standing')) return this.standingTaken();
 
+    // Both kinds in one request: standard tickets as a count, seats as positions.
     const body = {
       name: d.name.trim(),
       email: d.email.trim().toLowerCase(),
       mode: d.mode,
-      type: d.type,
-      qty: this.quantity(),
-      seats: d.type === 'seated' ? d.seats : [],
+      standingQty: d.standingQty,
+      seats: d.seats,
       consent: d.consent,
       printed: d.printed,
       clientToken: clientToken(),
@@ -502,7 +540,7 @@ export class BookingStore {
   /** Too few standard tickets left: cap the quantity and explain. */
   private standingTaken(): void {
     const left = this.inventory.remaining('standing');
-    if (left > 0) this.patch({ qty: Math.min(this.draft().qty, left) });
+    this.patch({ standingQty: Math.min(this.draft().standingQty, left) });
     this.conflict.set(
       left > 0
         ? `Oh, da war gerade jemand schneller! Es ${left === 1 ? 'ist nur noch 1 Standard-Ticket' : `sind nur noch ${left} Standard-Tickets`} verfügbar – bitte passe deine Anzahl an.`
@@ -520,11 +558,10 @@ function joinGerman(items: string[]): string {
     : `${items.slice(0, -1).join(', ')} und ${items[items.length - 1]}`;
 }
 
-/** Brings the seat plan (or the quantity picker) into view once step 1 has rendered. */
-function scrollToSelection(): void {
+/** Brings the conflict hint (or the seat plan) into view once step 1 has rendered. */
+function scrollToSelection(selector = '.booking-conflict'): void {
   setTimeout(() => {
-    const target =
-      document.querySelector('.booking-conflict') ?? document.querySelector('.hall-plan');
+    const target = document.querySelector(selector) ?? document.querySelector('.hall-plan');
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     target?.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
   });

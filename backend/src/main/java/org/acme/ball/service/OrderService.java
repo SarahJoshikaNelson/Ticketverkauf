@@ -123,9 +123,11 @@ public class OrderService {
             }
         }
         presale.requireOpen(Instant.now());
-        if (req == null || req.mode() == null || req.type() == null) {
-            throw ApiException.badRequest("INVALID_ORDER", "Ticketart und Zugang sind erforderlich.");
+        if (req == null || req.mode() == null) {
+            throw ApiException.badRequest("INVALID_ORDER", "Ticketauswahl und Zugang sind erforderlich.");
         }
+        int standingQty = req.standingTickets();
+        List<SeatDto> requestedSeats = req.seatList();
         // Student mode = signed in with the HTL Keycloak account; the order goes to the account's address.
         HtlAccount buyer = null;
         if (req.mode() == BookingMode.STUDENT || req.studentDiscount()) {
@@ -133,7 +135,7 @@ public class OrderService {
             buyer = account.orElseThrow(() -> new ApiException(401, "LOGIN_REQUIRED",
                 "Das Schüler-Ticket gibt es nur mit HTL-Login. Als Gast kannst du reguläre Tickets bestellen."));
         }
-        if (req.studentDiscount() && req.type() != TicketType.STANDING) {
+        if (req.studentDiscount() && standingQty < 1) {
             throw ApiException.badRequest("DISCOUNT_NOT_AVAILABLE",
                 "Das vergünstigte Schüler-Ticket gibt es nur als Standard-Ticket.");
         }
@@ -153,17 +155,28 @@ public class OrderService {
             throw ApiException.badRequest("CONSENT_REQUIRED", "Bitte bestätige die Datenschutzhinweise.");
         }
         int max = config.maxPerOrder();
-        int qty = req.type() == TicketType.STANDING ? req.qty() : req.seats() == null ? 0 : req.seats().size();
+        int seatedQty = requestedSeats.size();
+        int qty = standingQty + seatedQty;
+        if (standingQty < 0 || standingQty > max) {
+            throw ApiException.badRequest("INVALID_QUANTITY", "Pro Buchung sind bis zu %d Tickets möglich.".formatted(max));
+        }
+        if (requestedSeats.stream().anyMatch(java.util.Objects::isNull)) {
+            throw ApiException.badRequest("INVALID_SEATS", "Bitte wähle gültige Sitzplätze.");
+        }
         if (qty < 1 || qty > max) {
-            throw req.type() == TicketType.STANDING
-                ? ApiException.badRequest("INVALID_QUANTITY", "Pro Buchung sind 1 bis %d Tickets möglich.".formatted(max))
-                : ApiException.badRequest("INVALID_SEATS", "Bitte wähle 1 bis %d gültige Sitzplätze.".formatted(max));
+            throw seatedQty > 0 && standingQty == 0
+                ? ApiException.badRequest("INVALID_SEATS", "Bitte wähle 1 bis %d gültige Sitzplätze.".formatted(max))
+                : ApiException.badRequest("INVALID_QUANTITY",
+                    "Pro Buchung sind 1 bis %d Tickets möglich (Standard-Tickets und Sitzplätze zusammen).".formatted(max));
         }
 
-        // Lock order (see SeatService): the category row first. For seated orders this is the seat
-        // plan lock, so the seat checks below run strictly one booking at a time.
-        TicketCategory category = categories.findByTypeForUpdate(req.type())
-            .orElseThrow(() -> new IllegalStateException("Missing ticket category " + req.type()));
+        // Lock order (see SeatService): STANDING category row before SEATED, then the seats. No other
+        // transaction locks SEATED and then STANDING, so a mixed order cannot deadlock. For seats the
+        // SEATED row is the seat plan lock, so the seat checks below run strictly one booking at a time.
+        TicketCategory standing = standingQty > 0 ? lockCategory(TicketType.STANDING) : null;
+        if (seatedQty > 0) {
+            lockCategory(TicketType.SEATED);
+        }
         // A concurrent retry may have committed while we waited for the lock.
         if (idempotencyKey != null) {
             var existing = orders.findByIdempotencyKey(idempotencyKey);
@@ -184,17 +197,16 @@ public class OrderService {
         }
 
         Instant now = Instant.now();
+        if (standing != null && standingQty > standing.quota - orders.activeQuantity(TicketType.STANDING)) {
+            throw ApiException.conflict("STANDING_UNAVAILABLE",
+                "Für diese Auswahl sind zu wenige Standard-Tickets verfügbar.");
+        }
         List<Seat> locked = List.of();
-        if (req.type() == TicketType.STANDING) {
-            if (qty > category.quota - orders.activeQuantity(TicketType.STANDING)) {
-                throw ApiException.conflict("STANDING_UNAVAILABLE",
-                    "Für diese Auswahl sind zu wenige Standard-Tickets verfügbar.");
-            }
-        } else {
+        if (seatedQty > 0) {
             seats.releaseExpired(now);
             // Row-locked in ascending seat id, whatever order the guest picked them in; checked
             // only after the locks are held.
-            locked = seats.lockRequested(req.seats());
+            locked = seats.lockRequested(requestedSeats);
             // The session's own holds count as free: the hold becomes this order's reservation.
             List<SeatDto> taken = seats.unavailable(locked, req.clientToken(), now);
             if (!taken.isEmpty()) {
@@ -210,17 +222,20 @@ public class OrderService {
         order.name = name;
         order.email = email;
         order.mode = req.mode();
-        order.category = category;
         order.qty = qty;
+        order.standingQty = standingQty;
+        order.seatedQty = seatedQty;
         order.printed = req.printed();
         order.printFee = req.printed()
             ? config.printedTicketFee().multiply(BigDecimal.valueOf(qty)) : BigDecimal.ZERO;
         // Always computed here from the configured prices, never taken from the client.
-        order.unitPrice = pricing.regular(req.type());
+        order.standingUnitPrice = standingQty > 0 ? pricing.regular(TicketType.STANDING) : null;
+        order.seatedUnitPrice = seatedQty > 0 ? pricing.regular(TicketType.SEATED) : null;
         order.studentTickets = studentTickets;
         order.studentUnitPrice = studentTickets > 0 ? pricing.student() : null;
-        order.amount = order.unitPrice.multiply(BigDecimal.valueOf(qty - studentTickets))
-            .add(studentTickets > 0 ? order.studentUnitPrice.multiply(BigDecimal.valueOf(studentTickets)) : BigDecimal.ZERO)
+        order.amount = times(order.standingUnitPrice, standingQty - studentTickets)
+            .add(times(order.studentUnitPrice, studentTickets))
+            .add(times(order.seatedUnitPrice, seatedQty))
             .add(order.printFee);
         order.keycloakSubject = buyer == null ? null : buyer.subject();
         order.status = OrderStatus.EMAIL;
@@ -286,7 +301,7 @@ public class OrderService {
         if (order.status != OrderStatus.EMAIL) {
             throw ApiException.conflict("ALREADY_PROCESSED", "Diese Reservierung wurde bereits bearbeitet.");
         }
-        if (order.type() == TicketType.SEATED) {
+        if (order.hasSeats()) {
             if (seats.reservationExpired(order, Instant.now())) {
                 throw reservationExpired();
             }
@@ -398,12 +413,21 @@ public class OrderService {
     }
 
     private OrderDto toDto(TicketOrder o, List<Ticket> issued) {
-        return new OrderDto(o.code, o.name, o.email, o.mode, o.type(), o.qty,
+        return new OrderDto(o.code, o.name, o.email, o.mode, o.qty, o.standingQty, o.seatedQty,
             o.seats.stream().map(SeatService::toDto).toList(), o.printed, o.printFee, o.amount, o.status,
             Timestamps.format(o.createdAt), o.paidAt == null ? null : Timestamps.format(o.paidAt), o.paymentMethod,
             payment.details(o), TicketService.toDtos(issued),
             o.status == OrderStatus.EMAIL || o.status == OrderStatus.PAYMENT ? Timestamps.format(payment.dueAt(o)) : null,
-            o.unitPrice, o.studentTickets, o.studentUnitPrice, o.accessToken);
+            o.standingUnitPrice, o.seatedUnitPrice, o.studentTickets, o.studentUnitPrice, o.accessToken);
+    }
+
+    private TicketCategory lockCategory(TicketType type) {
+        return categories.findByTypeForUpdate(type)
+            .orElseThrow(() -> new IllegalStateException("Missing ticket category " + type));
+    }
+
+    private static BigDecimal times(BigDecimal price, int n) {
+        return price == null || n <= 0 ? BigDecimal.ZERO : price.multiply(BigDecimal.valueOf(n));
     }
 
     private TicketOrder find(String code) {

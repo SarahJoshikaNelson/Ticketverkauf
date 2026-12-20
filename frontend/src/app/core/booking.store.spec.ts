@@ -32,21 +32,101 @@ describe('BookingStore', () => {
   afterEach(() => http.verify());
 
   it('limits seat selection to six seats', () => {
-    booking.setType('seated');
     booking.setHall(2);
     for (let seat = 1; seat <= 7; seat++) booking.toggleSeat(4, seat);
     expect(booking.draft().seats.length).toBe(6);
-    expect(toast.message()).toBe('Du kannst bis zu 6 Sitzplätze pro Buchung wählen.');
+    expect(toast.message()).toBe(
+      'Pro Buchung sind bis zu 6 Tickets möglich (Standard-Tickets und Sitzplätze zusammen).',
+    );
     booking.toggleSeat(4, 1);
     expect(booking.draft().seats.length).toBe(5);
     expect(booking.total()).toBe(225);
+  });
+
+  describe('standard tickets and seats in one order', () => {
+    it('starts empty: "Weiter" needs at least one ticket of any kind', () => {
+      expect(booking.quantity()).toBe(0);
+      expect(booking.selectionAvailable()).toBe(false);
+      booking.toggleSeat(4, 8);
+      expect(booking.selectionAvailable()).toBe(true);
+      booking.toggleSeat(4, 8);
+      booking.setStandingQty(1);
+      expect(booking.selectionAvailable()).toBe(true);
+    });
+
+    it('adds up both kinds live: subtotals and total', () => {
+      booking.setStandingQty(2);
+      booking.toggleSeat(4, 1);
+      booking.toggleSeat(4, 2);
+      expect(booking.quantity()).toBe(4);
+      expect(booking.standingTotal()).toBe(2 * 35);
+      expect(booking.seatedTotal()).toBe(2 * 45);
+      expect(booking.total()).toBe(160);
+      booking.setPrinted(true);
+      expect(booking.total()).toBe(160 + 4 * 1.5);
+    });
+
+    it('shares the six-ticket limit between standard tickets and seats', () => {
+      booking.setStandingQty(5);
+      booking.toggleSeat(4, 1);
+      booking.toggleSeat(4, 2);
+      expect(booking.draft().seats.length).toBe(1);
+      expect(toast.message()).toContain('Standard-Tickets und Sitzplätze zusammen');
+      // With a seat in the cart, at most 5 standard tickets
+      booking.changeQty(1);
+      expect(booking.draft().standingQty).toBe(5);
+      expect(booking.maxStanding()).toBe(5);
+    });
+
+    it('edits the cart from the summary: fewer standard tickets, single seats removed', () => {
+      booking.setStandingQty(2);
+      booking.toggleSeat(4, 1);
+      booking.toggleSeat(4, 2);
+      booking.removeSeat({ hall: 0, table: 4, seat: 1 });
+      expect(booking.draft().seats).toEqual([{ hall: 0, table: 4, seat: 2 }]);
+      booking.setStandingQty(0);
+      expect(booking.quantity()).toBe(1);
+      expect(booking.total()).toBe(45);
+    });
+
+    it('holds only the seats on "Weiter" and orders both kinds in one request', async () => {
+      booking.setStandingQty(2);
+      booking.toggleSeat(4, 5);
+      const going = booking.next();
+      const hold = http.expectOne((r) => r.url.endsWith('/seats/hold'));
+      expect(hold.request.body.seats).toEqual([{ hall: 0, table: 4, seat: 5 }]);
+      hold.flush({ seats: [], holdExpiresAt: new Date(Date.now() + 600_000).toISOString() });
+      await going;
+      expect(booking.step()).toBe(2);
+
+      booking.chooseGuest();
+      booking.submitContact('Misch', 'misch@example.invalid', true);
+      booking.setPrinted(false);
+      void booking.placeOrder();
+      const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/orders'));
+      expect(post.request.body).toMatchObject({
+        standingQty: 2,
+        seats: [{ hall: 0, table: 4, seat: 5 }],
+        printed: false,
+      });
+      expect(post.request.body.type).toBeUndefined();
+      post.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+
+    it('standard tickets only: no seat hold on "Weiter"', async () => {
+      booking.setStandingQty(3);
+      await booking.next();
+      http.expectNone((r) => r.url.endsWith('/seats/hold'));
+      expect(booking.step()).toBe(2);
+    });
   });
 
   it('caps standing quantity by stock and blocks sold-out selections', () => {
     inventory.data.update((d) => ({ ...d!, standingReserved: 598 }));
     booking.changeQty(1);
     booking.changeQty(1);
-    expect(booking.draft().qty).toBe(2);
+    expect(booking.draft().standingQty).toBe(2);
     inventory.data.update((d) => ({ ...d!, standingReserved: 600 }));
     expect(booking.selectionAvailable()).toBe(false);
     booking.next();
@@ -82,7 +162,7 @@ describe('BookingStore', () => {
 
   it('prices one standard ticket at the student price for a signed-in HTL account', async () => {
     signIn();
-    booking.setType('standing');
+    booking.setStandingQty(1);
     booking.changeQty(2); // 3 tickets
     expect(booking.studentTicketActive()).toBe(true);
     expect(booking.total()).toBe(23 + 2 * 35);
@@ -91,16 +171,24 @@ describe('BookingStore', () => {
     expect(booking.total()).toBe(3 * 35);
     booking.setStudentDiscount(true);
 
-    // Only for standard tickets
-    booking.setType('seated');
+    // Only for standard tickets: seats alone get no discount
+    booking.setStandingQty(0);
+    booking.toggleSeat(4, 1);
     expect(booking.studentTicketActive()).toBe(false);
-    booking.setType('standing');
+    expect(booking.total()).toBe(45);
+    booking.toggleSeat(4, 1);
+    booking.setStandingQty(3);
 
     booking.submitContact('Anna Schülerin', 'if220001@htl-leonding.ac.at', true);
     booking.setPrinted(false);
     const placing = booking.placeOrder();
     const post = http.expectOne((r) => r.url.endsWith('/orders'));
-    expect(post.request.body).toMatchObject({ mode: 'student', qty: 3, studentDiscount: true });
+    expect(post.request.body).toMatchObject({
+      mode: 'student',
+      standingQty: 3,
+      seats: [],
+      studentDiscount: true,
+    });
     expect(post.request.headers.get('Authorization')).toBeNull(); // the interceptor is not part of this test setup
     // Used meanwhile in another tab: back to the regular price, login state reloaded
     post.flush(
@@ -126,14 +214,13 @@ describe('BookingStore', () => {
   });
 
   it('shows the regular price without a login', () => {
-    booking.setType('standing');
+    booking.setStandingQty(1);
     booking.changeQty(1);
     expect(booking.studentTicketActive()).toBe(false);
     expect(booking.total()).toBe(2 * 35);
   });
 
   it('returns to seat selection and drops taken seats on a 409 from the server', async () => {
-    booking.setType('seated');
     booking.toggleSeat(4, 1);
     booking.toggleSeat(4, 2);
     booking.chooseGuest();
@@ -145,8 +232,7 @@ describe('BookingStore', () => {
     const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/orders'));
     expect(post.request.headers.has('Idempotency-Key')).toBe(true);
     expect(post.request.body).toMatchObject({
-      type: 'seated',
-      qty: 2,
+      standingQty: 0,
       printed: true,
       seats: [
         { hall: 0, table: 4, seat: 1 },
@@ -179,7 +265,6 @@ describe('BookingStore', () => {
   });
 
   it('names every lost seat and switches to their hall', async () => {
-    booking.setType('seated');
     booking.setHall(2);
     booking.toggleSeat(3, 5);
     booking.toggleSeat(3, 6);
@@ -214,7 +299,6 @@ describe('BookingStore', () => {
   });
 
   it('resends an identical booking with the same idempotency key, a changed one with a new key', async () => {
-    booking.setType('seated');
     booking.toggleSeat(4, 3);
     booking.chooseGuest();
     booking.submitContact('Retry', 'retry@example.invalid', true);
@@ -243,7 +327,7 @@ describe('BookingStore', () => {
   });
 
   it('caps the quantity and explains when the last standard tickets went to someone else', async () => {
-    booking.setType('standing');
+    booking.setStandingQty(1);
     booking.changeQty(3);
     booking.chooseGuest();
     booking.submitContact('Steher', 'steher@example.invalid', true);
@@ -264,13 +348,14 @@ describe('BookingStore', () => {
     await placing;
 
     expect(booking.step()).toBe(1);
-    expect(booking.draft().qty).toBe(2);
+    expect(booking.draft().standingQty).toBe(2);
     expect(booking.conflict()).toBe(
       'Oh, da war gerade jemand schneller! Es sind nur noch 2 Standard-Tickets verfügbar – bitte passe deine Anzahl an.',
     );
   });
 
   it('asks for the printed-ticket option before ordering', async () => {
+    booking.setStandingQty(1);
     booking.chooseGuest();
     booking.submitContact('Gast', 'gast@example.invalid', true);
     await booking.placeOrder();
@@ -286,7 +371,6 @@ describe('BookingStore', () => {
     const releaseUrl = (r: { url: string }) => r.url.endsWith('/seats/release');
 
     function chooseSeats(): void {
-      booking.setType('seated');
       booking.toggleSeat(4, 3);
       booking.toggleSeat(4, 4);
     }
@@ -391,7 +475,7 @@ describe('BookingStore', () => {
   });
 
   it('keeps the booking number and access token of a placed order for "Meine Tickets"', async () => {
-    booking.setType('standing');
+    booking.setStandingQty(1);
     booking.chooseGuest();
     booking.submitContact('Gast', 'gast@example.invalid', true);
     booking.setPrinted(false);

@@ -184,7 +184,6 @@ public class MailTemplates {
     public Content tickets(TicketOrder order) {
         List<Ticket> list = tickets.issued(order);
         List<InlineImage> images = new ArrayList<>();
-        String category = order.category.name;
         int n = list.size();
 
         StringBuilder intro = new StringBuilder()
@@ -195,7 +194,7 @@ public class MailTemplates {
             .append(p("Deine Zahlung über <b style=\"color:" + INK + ";" + NUM + "\">" + money(order.amount)
                 + "</b> ist eingegangen – danke! Hier " + (n == 1 ? "ist dein Ticket" : "sind deine " + n + " Tickets")
                 + ". Zeig beim Einlass einfach den QR-Code vor, am Handy oder ausgedruckt."))
-            .append(muted("Bestellung " + esc(order.code) + " · " + order.qty + " × " + esc(category), "0"));
+            .append(muted("Bestellung " + esc(order.code) + " · " + esc(ticketSummary(order)), "0"));
         if (order.printed) {
             intro.append(surface("<b style=\"color:" + INK + "\">Gedruckte Ballkarten:</b> Du kannst sie bei "
                 + "unserem Ticketverkauf abholen – nenne dort deine Bestellnummer <b style=\"color:" + INK + "\">"
@@ -209,7 +208,7 @@ public class MailTemplates {
             + "Deine Zahlung über " + money(order.amount) + " ist eingegangen – danke! Zeig beim Einlass\n"
             + "einfach den QR-Code vor (die QR-Codes findest du in der HTML-Ansicht dieser E-Mail).\n\n")
             .append(kvText("Bestellnummer", order.code))
-            .append(kvText("Tickets", order.qty + " × " + category));
+            .append(kvText("Tickets", ticketSummary(order)));
         if (order.printed) {
             text.append("\nGedruckte Ballkarten: Abholung bei unserem Ticketverkauf mit Bestellnummer ")
                 .append(order.code).append(".\n");
@@ -220,6 +219,7 @@ public class MailTemplates {
             Ticket t = list.get(i);
             String cid = "ticket" + (i + 1) + "@maturaball";
             images.add(new InlineImage(t.ticketNumber + ".png", qr.png(TicketService.qrPayload(t)), cid));
+            String category = categoryName(t.category);
             cards.add(ticketCard(t, i + 1, n, category, order.name, cid));
             text.append("Ticket ").append(i + 1).append(" / ").append(n).append("\n")
                 .append(kvText("  Ticket-Nr.", t.ticketNumber))
@@ -280,13 +280,32 @@ public class MailTemplates {
 
     // ---- content helpers --------------------------------------------------------------------------
 
+    static final String STANDING_NAME = "Standard-Ticket";
+    static final String SEATED_NAME = "Sitzplatz-Ticket";
+
+    static String categoryName(TicketType type) {
+        return type == TicketType.SEATED ? SEATED_NAME : STANDING_NAME;
+    }
+
+    /** {@code 2 × Standard-Ticket + 3 × Sitzplatz-Ticket} (only the kinds the order has). */
+    static String ticketSummary(TicketOrder order) {
+        List<String> parts = new ArrayList<>();
+        if (order.standingQty > 0) {
+            parts.add(order.standingQty + " × " + STANDING_NAME);
+        }
+        if (order.seatedQty > 0) {
+            parts.add(order.seatedQty + " × " + SEATED_NAME);
+        }
+        return String.join(" + ", parts);
+    }
+
     private String link(String hashPath) {
         return config.mail().publicUrl().replaceAll("/+$", "") + "/#" + hashPath;
     }
 
-    /** Only seated orders expire; standing orders are held until they are cancelled. */
+    /** Only seat reservations expire; standard tickets are held until they are cancelled. */
     private String confirmDeadline(TicketOrder order) {
-        if (order.type() != TicketType.SEATED || order.seats.isEmpty() || order.seats.getFirst().reservedUntil == null) {
+        if (!order.hasSeats() || order.seats.isEmpty() || order.seats.getFirst().reservedUntil == null) {
             return null;
         }
         return "Deine Plätze sind " + config.reservation().timeoutMinutes() + " Minuten für dich reserviert (bis "
@@ -301,15 +320,19 @@ public class MailTemplates {
             chips.append(chip(esc(TicketService.label(s))));
         }
         List<String> rows = new ArrayList<>();
-        int regular = order.qty - order.studentTickets;
+        int regular = order.standingQty - order.studentTickets;
         if (order.studentTickets > 0) {
-            rows.add(item(order.studentTickets + " × " + esc(order.category.name) + " (HTL-Schüler)",
+            rows.add(item(order.studentTickets + " × " + STANDING_NAME + " (HTL-Schüler)",
                 "à " + money(order.studentUnitPrice), "",
                 money(order.studentUnitPrice.multiply(BigDecimal.valueOf(order.studentTickets)))));
         }
         if (regular > 0) {
-            rows.add(item(regular + " × " + esc(order.category.name), "à " + money(order.unitPrice),
-                chips.toString(), money(order.unitPrice.multiply(BigDecimal.valueOf(regular)))));
+            rows.add(item(regular + " × " + STANDING_NAME, "à " + money(order.standingUnitPrice), "",
+                money(order.standingUnitPrice.multiply(BigDecimal.valueOf(regular)))));
+        }
+        if (order.seatedQty > 0) {
+            rows.add(item(order.seatedQty + " × " + SEATED_NAME, "à " + money(order.seatedUnitPrice),
+                chips.toString(), money(order.seatedUnitPrice.multiply(BigDecimal.valueOf(order.seatedQty)))));
         }
         if (order.printed) {
             rows.add(item("Gedruckte Ballkarten", order.qty + " × " + money(config.printedTicketFee())
@@ -327,16 +350,20 @@ public class MailTemplates {
 
     private String summaryText(TicketOrder order) {
         StringBuilder t = new StringBuilder();
-        int regular = order.qty - order.studentTickets;
+        int regular = order.standingQty - order.studentTickets;
         if (order.studentTickets > 0) {
-            t.append(line(order.studentTickets + " × " + order.category.name + " (HTL-Schüler) à "
+            t.append(line(order.studentTickets + " × " + STANDING_NAME + " (HTL-Schüler) à "
                 + money(order.studentUnitPrice), money(order.studentUnitPrice.multiply(BigDecimal.valueOf(order.studentTickets)))));
         }
         if (regular > 0) {
-            t.append(line(regular + " × " + order.category.name + " à " + money(order.unitPrice),
-                money(order.unitPrice.multiply(BigDecimal.valueOf(regular)))));
+            t.append(line(regular + " × " + STANDING_NAME + " à " + money(order.standingUnitPrice),
+                money(order.standingUnitPrice.multiply(BigDecimal.valueOf(regular)))));
         }
-        order.seats.forEach(s -> t.append("    ").append(TicketService.label(s)).append("\n"));
+        if (order.seatedQty > 0) {
+            t.append(line(order.seatedQty + " × " + SEATED_NAME + " à " + money(order.seatedUnitPrice),
+                money(order.seatedUnitPrice.multiply(BigDecimal.valueOf(order.seatedQty)))));
+            order.seats.forEach(s -> t.append("    ").append(TicketService.label(s)).append("\n"));
+        }
         if (order.printed) {
             t.append(line("Gedruckte Ballkarten (" + order.qty + " × " + money(config.printedTicketFee()) + ")",
                 money(order.printFee)));

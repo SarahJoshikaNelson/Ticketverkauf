@@ -299,6 +299,99 @@ class BallResourceTest {
         return new com.google.zxing.qrcode.QRCodeReader().decode(bitmap).getText();
     }
 
+    private static Map<String, Object> mixed(int standingQty, List<Map<String, Integer>> seats, String email) {
+        return Map.of("name", "Mischgast", "email", email, "mode", "guest", "standingQty", standingQty,
+            "seats", seats, "consent", true);
+    }
+
+    @Test
+    void oneOrderCombinesStandardTicketsAndSeats() throws InterruptedException {
+        String email = "misch@example.invalid";
+        String id = order(mixed(2, List.of(seat(2, 1, 3), seat(2, 1, 4)), email)).statusCode(201)
+            .body("qty", equalTo(4)).body("standingQty", equalTo(2)).body("seatedQty", equalTo(2))
+            .body("standingUnitPrice", euros(25)).body("seatedUnitPrice", euros(45))
+            .body("amount", euros(140)).body("seats", equalTo(List.of(seat(2, 1, 3), seat(2, 1, 4))))
+            .extract().path("id");
+        assertEquals(2, standingReserved());
+        assertEquals(2, occupiedSeats());
+
+        String verification = mailsTo(email, 1).getFirst().getText();
+        assertTrue(verification.contains("2 × Standard-Ticket à 25,00"), verification);
+        assertTrue(verification.contains("2 × Sitzplatz-Ticket à 45,00"), verification);
+        assertTrue(verification.contains("Gartensaal"), verification);
+
+        given().post("/api/orders/" + id + "/verify").then().statusCode(200).body("payment.amount", euros(140));
+        given().post("/api/admin/orders/" + id + "/payment?method=transfer").then().statusCode(200)
+            .body("tickets", hasSize(4))
+            .body("tickets.category", equalTo(List.of("seated", "seated", "standing", "standing")))
+            .body("tickets[0].seat", equalTo(seat(2, 1, 3)))
+            .body("tickets[2].seat", nullValue());
+        String tickets = mailsTo(email, 3).getLast().getText();
+        assertTrue(tickets.contains("2 × Standard-Ticket + 2 × Sitzplatz-Ticket"), tickets);
+
+        given().post("/api/admin/orders/" + id + "/cancel").then().statusCode(200);
+        assertEquals(0, standingReserved());
+        assertEquals(0, occupiedSeats());
+    }
+
+    @Test
+    void adminStatsSplitPaidPendingAndUnconfirmedRevenueExactly() {
+        // Paid: 2 standard tickets + printed cards (2 × 25 + 2 × 1.50 = 53)
+        Map<String, Object> printed = new java.util.HashMap<>(standing(2, "bezahlt@example.invalid"));
+        printed.put("printed", true);
+        String paid = confirmed(printed);
+        given().post("/api/admin/orders/" + paid + "/payment?method=cash").then().statusCode(200);
+        // Awaiting payment: 1 standard + 1 seat (25 + 45 = 70)
+        confirmed(mixed(1, List.of(seat(1, 1, 1)), "offen@example.invalid"));
+        // E-mail not confirmed yet: 1 seat (45)
+        order(seated(List.of(seat(1, 1, 2)), "unbestaetigt@example.invalid")).statusCode(201);
+        // Cancelled: counts nowhere
+        String cancelled = order(standing(3, "storno@example.invalid")).statusCode(201).extract().path("id");
+        given().post("/api/admin/orders/" + cancelled + "/cancel").then().statusCode(200);
+
+        given().get("/api/admin/stats").then().statusCode(200)
+            .body("paidRevenue", euros(53)).body("pendingRevenue", euros(70))
+            .body("expectedRevenue", euros(123)).body("unconfirmedRevenue", euros(45))
+            .body("ordersPaid", equalTo(1)).body("ordersAwaitingPayment", equalTo(1))
+            .body("ordersUnconfirmed", equalTo(1)).body("ordersCancelled", equalTo(1))
+            .body("categories.type", equalTo(List.of("standing", "seated")))
+            .body("categories[0].name", equalTo("Standard-Ticket"))
+            .body("categories[0].unitPrice", euros(25))
+            .body("categories[0].capacity", equalTo(1104))
+            .body("categories[0].paid", equalTo(2)).body("categories[0].awaitingPayment", equalTo(1))
+            .body("categories[0].unconfirmed", equalTo(0)).body("categories[0].free", equalTo(1101))
+            .body("categories[0].paidRevenue", euros(50)).body("categories[0].pendingRevenue", euros(25))
+            .body("categories[1].capacity", equalTo(96))
+            .body("categories[1].paid", equalTo(0)).body("categories[1].awaitingPayment", equalTo(1))
+            .body("categories[1].unconfirmed", equalTo(1)).body("categories[1].free", equalTo(94))
+            .body("categories[1].paidRevenue", euros(0)).body("categories[1].pendingRevenue", euros(45))
+            .body("printed.fee", euros(1.5)).body("printed.tickets", equalTo(2))
+            .body("printed.paidTickets", equalTo(2)).body("printed.paidRevenue", euros(3))
+            .body("printed.pendingRevenue", euros(0));
+
+        // Admins only
+        RestAssured.requestSpecification = null;
+        given().get("/api/admin/stats").then().statusCode(401);
+    }
+
+    @Test
+    void mixedOrdersNeedAtLeastOneTicketAndRespectTheLimit() {
+        order(mixed(0, List.of(), "leer@example.invalid")).statusCode(400).body("code", equalTo("INVALID_QUANTITY"));
+        // 6 tickets per order in total, whatever the mix
+        order(mixed(5, List.of(seat(0, 1, 1), seat(0, 1, 2)), "viel@example.invalid")).statusCode(400)
+            .body("code", equalTo("INVALID_QUANTITY"));
+        order(mixed(-1, List.of(seat(0, 1, 1)), "minus@example.invalid")).statusCode(400);
+        // Only seats, or only standard tickets, in the new form
+        order(mixed(0, List.of(seat(0, 1, 1)), "nur-sitz@example.invalid")).statusCode(201)
+            .body("standingQty", equalTo(0)).body("seatedQty", equalTo(1)).body("amount", euros(45));
+        order(mixed(3, List.of(), "nur-standard@example.invalid")).statusCode(201)
+            .body("seatedQty", equalTo(0)).body("amount", euros(75));
+        // A taken seat rejects the whole mixed order: no standard tickets are booked either
+        order(mixed(2, List.of(seat(0, 1, 1)), "zu-spaet@example.invalid")).statusCode(409)
+            .body("code", equalTo("SEAT_TAKEN"));
+        assertEquals(3, standingReserved());
+    }
+
     @Test
     void seatConflictIsRejectedAndCancellationReleasesSeats() {
         String id = order(seated(List.of(seat(0, 4, 1), seat(0, 4, 2)), "sitz@example.invalid")).statusCode(201)

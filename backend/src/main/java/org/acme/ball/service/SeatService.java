@@ -27,7 +27,9 @@ import org.acme.ball.repository.TicketCategoryRepository;
  * (1) the SEATED {@code ticket_category} row ({@link #lockSeatPlan}), (2) at most one order row,
  * (3) seat rows in ascending id. Step 1 serialises all seat changes (booking, confirming,
  * cancelling, expiry), so two of them can never hold locks the other one waits for: no deadlock,
- * whichever seats overlap and in whichever order they were requested.
+ * whichever seats overlap and in whichever order they were requested. An order with standard tickets
+ * AND seats takes the STANDING category row before step 1; nothing ever locks SEATED and then
+ * STANDING, so this cannot form a cycle either.
  */
 @ApplicationScoped
 public class SeatService {

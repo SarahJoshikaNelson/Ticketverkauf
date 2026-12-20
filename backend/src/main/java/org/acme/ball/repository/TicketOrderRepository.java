@@ -30,12 +30,12 @@ public class TicketOrderRepository implements PanacheRepository<TicketOrder> {
         return count("code", code) > 0;
     }
 
-    /** Tickets held by all non-cancelled orders of a category, verified or not. */
+    /** Tickets of one kind held by all non-cancelled orders, verified or not (mixed orders count in both). */
     public int activeQuantity(TicketType type) {
-        return getEntityManager().createQuery("""
-                select coalesce(sum(o.qty), 0) from TicketOrder o
-                where o.category.type = :type and o.status <> :cancelled""", Long.class)
-            .setParameter("type", type)
+        String column = type == TicketType.STANDING ? "standingQty" : "seatedQty";
+        return getEntityManager().createQuery(
+                "select coalesce(sum(o." + column + "), 0) from TicketOrder o where o.status <> :cancelled",
+                Long.class)
             .setParameter("cancelled", OrderStatus.CANCELLED)
             .getSingleResult().intValue();
     }
@@ -43,7 +43,7 @@ public class TicketOrderRepository implements PanacheRepository<TicketOrder> {
     /** Every order (sample bookings included) with its seats, oldest first. */
     public List<TicketOrder> findAllWithSeats() {
         return getEntityManager().createQuery("""
-                select distinct o from TicketOrder o join fetch o.category
+                select distinct o from TicketOrder o
                 left join fetch o.seats s left join fetch s.table
                 order by o.id""", TicketOrder.class)
             .getResultList();

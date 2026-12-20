@@ -228,6 +228,39 @@ class ConcurrencyTest {
     }
 
     @Test
+    void mixedOrdersRacingSeatOrdersStandingOrdersAndCancelsNeverDeadlockOrOversell() throws Exception {
+        // Mixed orders lock STANDING then SEATED; seat orders and cancels lock only SEATED, standing
+        // orders only STANDING. Everything at once must finish cleanly with exactly one seat winner.
+        String toCancel = post("/api/orders", seated("storno@example.invalid", List.of(seat(1, 3, 1))), null, false)
+            .body().path("id").asText();
+        List<Callable<Result>> tasks = new ArrayList<>();
+        for (int i = 0; i < THREADS; i++) {
+            String email = "mix" + i + "@example.invalid";
+            tasks.add(switch (i % 3) {
+                case 0 -> () -> post("/api/orders", Map.of("name", "Gast", "email", email, "mode", "guest",
+                    "standingQty", 2, "seats", List.of(seat(1, 3, 2)), "consent", true, "printed", false), null, false);
+                case 1 -> () -> post("/api/orders", seated(email, List.of(seat(1, 3, 2))), null, false);
+                default -> () -> post("/api/orders", standing(email, 1), null, false);
+            });
+        }
+        tasks.add(() -> post("/api/admin/orders/" + toCancel + "/cancel", null, null, true));
+        long start = System.nanoTime();
+        List<Result> results = race(tasks);
+        long millis = (System.nanoTime() - start) / 1_000_000;
+
+        assertNoServerErrors(results);
+        // One order wins seat 1-3-2; mixed orders that lose it book no standard tickets either.
+        long seatWinners = results.subList(0, THREADS).stream()
+            .filter(r -> r.status() == 201 && r.body().path("seatedQty").asInt() == 1).count();
+        assertEquals(1, seatWinners);
+        long standingTickets = results.subList(0, THREADS).stream().filter(r -> r.status() == 201)
+            .mapToLong(r -> r.body().path("standingQty").asLong()).sum();
+        given().get("/api/inventory").then().body("occupiedSeats", hasSize(1))
+            .body("standingReserved", org.hamcrest.Matchers.equalTo((int) standingTickets));
+        assertTrue(millis < 8_000, "finished in " + millis + " ms, below the 10 s lock timeout (no deadlock wait)");
+    }
+
+    @Test
     void identicalRequestsWithOneIdempotencyKeyBookOnce() throws Exception {
         Map<String, Object> body = seated("doppelklick@example.invalid", List.of(seat(2, 1, 1), seat(2, 1, 2)));
         List<Callable<Result>> tasks = new ArrayList<>();

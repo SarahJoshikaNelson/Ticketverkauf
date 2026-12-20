@@ -10,7 +10,16 @@ export interface GuestSession {
   expiresAt: string;
 }
 import { clientToken } from './client-token';
-import { AppConfig, CreateOrderRequest, Inventory, Me, Order, PaymentMethod, Seat } from './models';
+import {
+  AdminStats,
+  AppConfig,
+  CreateOrderRequest,
+  Inventory,
+  Me,
+  Order,
+  PaymentMethod,
+  Seat,
+} from './models';
 
 /**
  * Relative, so the app always talks to the host it was loaded from: in development the Angular dev
@@ -203,6 +212,11 @@ export class ApiService {
   /** URL of a paid ticket's QR code image, by ticket number (`CARS-0001`). */
   ticketQrUrl(orderId: string, ticketNumber: string, token?: string | null): string {
     return `${this.base}/orders/${encodeURIComponent(orderId)}/tickets/${encodeURIComponent(ticketNumber)}/qr${token ? '?t=' + encodeURIComponent(token) : ''}`;
+  }
+
+  /** Paid / outstanding / expected revenue and tickets per category (exact server totals). */
+  adminStats(): Promise<AdminStats> {
+    return this.call(firstValueFrom(this.http.get<AdminStats>(`${this.base}/admin/stats`)));
   }
 
   adminOrders(): Promise<Order[]> {

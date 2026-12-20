@@ -2,7 +2,7 @@ import { Component, afterNextRender, computed, inject, input, signal } from '@an
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { BookingStore } from '../core/booking.store';
-import { dateOnly, money, typeLabel } from '../core/format';
+import { dateOnly, money, ticketSummary } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
 import { Order } from '../core/models';
@@ -102,7 +102,7 @@ import { StatusBadgeComponent } from './status-badge.component';
             <article class="order-card">
               <div>
                 <span ballStatusBadge [status]="o.status"></span>
-                <h2>{{ o.qty }} × {{ typeLabel(o.type) }}</h2>
+                <h2>{{ ticketSummary(o) }}</h2>
                 @if (o.printed) {
                   <p>inkl. gedruckter Ballkarten zum Abholen</p>
                 }
@@ -203,7 +203,7 @@ export class AccountPage {
   readonly ready = computed(() => this.inventory.data() !== null);
   readonly firstName = computed(() => (this.user()?.name ?? '').split(' ')[0]);
   readonly money = money;
-  readonly typeLabel = typeLabel;
+  readonly ticketSummary = ticketSummary;
   readonly dateOnly = dateOnly;
 
   orderLink(o: Order): string {

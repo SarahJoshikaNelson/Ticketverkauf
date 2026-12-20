@@ -69,10 +69,30 @@ export const shortDate = (isoDay: string): string =>
 export const seatLabel = (seat: Seat, halls: string[]): string =>
   `${halls[seat.hall]} · Tisch ${seat.table} · Platz ${seat.seat}`;
 
+/** Seats grouped by hall (in hall order, seats in the order they were chosen). */
+export function seatGroups(seats: Seat[], halls: string[]): { hall: string; seats: Seat[] }[] {
+  return [...new Set(seats.map((s) => s.hall))]
+    .sort((a, b) => a - b)
+    .map((hall) => ({ hall: halls[hall] ?? '', seats: seats.filter((s) => s.hall === hall) }));
+}
+
 export const seatKey = (s: Seat): string => `${s.hall}-${s.table}-${s.seat}`;
 
 export const typeLabel = (type: TicketType): string =>
   type === 'seated' ? 'Sitzplatz-Ticket' : 'Standard-Ticket';
+
+/** `2 × Standard-Ticket + 3 × Sitzplatz-Ticket` (only the kinds the order contains). */
+export const ticketSummary = (o: Pick<Order, 'standingQty' | 'seatedQty'>): string =>
+  [
+    o.standingQty > 0 ? `${o.standingQty} × ${typeLabel('standing')}` : '',
+    o.seatedQty > 0 ? `${o.seatedQty} × ${typeLabel('seated')}` : '',
+  ]
+    .filter(Boolean)
+    .join(' + ');
+
+/** Tickets of one kind in an order (or all of them). */
+export const ticketsOf = (o: Order, type: TicketType | null): number =>
+  type === null ? o.qty : type === 'standing' ? o.standingQty : o.seatedQty;
 
 export const statusText: Record<OrderStatus, string> = {
   email: 'E-Mail unbestätigt',
@@ -97,7 +117,8 @@ export function adminStats(orders: Order[]) {
 }
 
 /**
- * Status filter plus case-insensitive search over id, name, e-mail and ticket numbers; newest first. Paid orders are
+ * Status filter plus case-insensitive search over booking number, payment reference, name, e-mail and
+ * ticket numbers; newest first. Paid orders are
  * sorted by payment date (newest first), all others by order date.
  */
 export function filterOrders(
@@ -113,7 +134,7 @@ export function filterOrders(
       ({ o }) =>
         (filter === 'all' || o.status === filter) &&
         (!term ||
-          `${o.id} ${o.name} ${o.email} ${(o.tickets ?? []).map((t) => t.ticketNumber).join(' ')}`
+          `${o.id} ${o.payment?.reference ?? ''} ${o.name} ${o.email} ${(o.tickets ?? []).map((t) => t.ticketNumber).join(' ')}`
             .toLocaleLowerCase('de-AT')
             .includes(term)),
     )
@@ -141,8 +162,9 @@ export function ticketCounts(
   type: TicketType | null,
   capacity: number,
 ): TicketCounts {
-  const own = orders.filter((o) => o.status !== 'cancelled' && (type === null || o.type === type));
-  const qty = (status: OrderStatus) => countTickets(own.filter((o) => o.status === status));
+  const own = orders.filter((o) => o.status !== 'cancelled' && ticketsOf(o, type) > 0);
+  const sum = (list: Order[]) => list.reduce((n, o) => n + ticketsOf(o, type), 0);
+  const qty = (status: OrderStatus) => sum(own.filter((o) => o.status === status));
   const paid = qty('paid');
   const payment = qty('payment');
   const email = qty('email');
@@ -152,8 +174,8 @@ export function ticketCounts(
     email,
     free: Math.max(0, capacity - paid - payment - email),
     capacity,
-    printed: countTickets(own.filter((o) => o.printed)),
-    printedPaid: countTickets(own.filter((o) => o.printed && o.status === 'paid')),
+    printed: sum(own.filter((o) => o.printed)),
+    printedPaid: sum(own.filter((o) => o.printed && o.status === 'paid')),
   };
 }
 
@@ -171,8 +193,10 @@ export function ordersCsv(orders: Order[], halls: string[]): string {
       'Name',
       'E-Mail',
       'Zugang',
-      'Ticketart',
-      'Anzahl',
+      'Tickets',
+      'Standard-Tickets',
+      'Sitzplatz-Tickets',
+      'Anzahl gesamt',
       'Gedruckte Ballkarten',
       'Druckaufpreis EUR',
       'Betrag EUR',
@@ -189,7 +213,9 @@ export function ordersCsv(orders: Order[], halls: string[]): string {
       o.name,
       o.email,
       o.mode === 'student' ? 'Schüler' : 'Gast',
-      typeLabel(o.type),
+      ticketSummary(o),
+      o.standingQty,
+      o.seatedQty,
       o.qty,
       o.printed ? 'Ja' : 'Nein',
       o.printFee.toFixed(2).replace('.', ','),

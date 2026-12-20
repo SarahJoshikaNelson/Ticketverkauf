@@ -2,7 +2,7 @@ import { Component, DestroyRef, computed, inject } from '@angular/core';
 import { AuthService } from '../core/auth.service';
 import { BookingStore } from '../core/booking.store';
 import { ConfigStore } from '../core/config.store';
-import { money, typeLabel } from '../core/format';
+import { money, seatGroups, ticketSummary, typeLabel } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
 import { SessionService } from '../core/session.service';
@@ -50,8 +50,7 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
               [class.complete]="step() > i + 1"
               [attr.aria-current]="step() === i + 1 ? 'step' : null"
             >
-              <span>{{ step() > i + 1 ? '✓' : i + 1 }}</span
-              >{{ name }}
+              <span>{{ step() > i + 1 ? '✓' : i + 1 }}</span>{{ name }}
             </div>
           }
         </div>
@@ -75,44 +74,92 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
               @case (1) {
                 <section class="panel">
                   <h2>Wie möchtest du mitfeiern?</h2>
-                  <div class="choice-grid">
-                    @for (type of types; track type) {
-                      <button
-                        class="choice"
-                        [class.selected]="d().type === type"
-                        (click)="booking.setType(type)"
-                        [attr.aria-pressed]="d().type === type"
-                        [disabled]="a.remaining(type) === 0"
+                  <p class="small muted combine-hint">
+                    Kombiniere frei: Standard-Tickets und Sitzplätze landen in
+                    <strong>einer gemeinsamen Bestellung</strong> – bis zu
+                    {{ inventory.maxPerOrder() }} Tickets insgesamt.
+                  </p>
+                  <div class="choice-grid ticket-kinds">
+                    <div
+                      class="choice ticket-kind"
+                      [class.selected]="d().standingQty > 0"
+                      [class.sold-out]="a.remaining('standing') === 0"
+                    >
+                      <svg ballIcon="ticket"></svg>
+                      <h3>{{ typeLabel('standing') }}</h3>
+                      <p>Ohne reservierten Sitzplatz.</p>
+                      <strong>{{ money(inventory.prices().standing) }}</strong>
+                      <small class="student-price"
+                        >HTL-Schüler:innen: 1 Ticket um
+                        {{ money(inventory.prices().standingStudent) }}</small
                       >
-                        <svg [ballIcon]="type === 'seated' ? 'seat' : 'ticket'"></svg>
-                        <h3>{{ typeLabel(type) }}</h3>
-                        <p>
-                          {{
-                            type === 'seated'
-                              ? 'Mit eigenem Platz im Saal deiner Wahl.'
-                              : 'Ohne reservierten Sitzplatz.'
-                          }}
-                        </p>
-                        <strong>{{ money(inventory.prices()[type]) }}</strong>
-                        @if (type === 'standing') {
-                          <small class="student-price"
-                            >HTL-Schüler:innen: 1 Ticket um
-                            {{ money(inventory.prices().standingStudent) }}</small
-                          >
+                      <span
+                        class="ticket-availability"
+                        [class.sold-out]="a.remaining('standing') === 0"
+                      >
+                        @if (a.remaining('standing') === 0) {
+                          Ausverkauft
+                        } @else {
+                          Noch <b>{{ a.count('standing') }}</b>
+                          {{ a.unitLabel('standing', a.remaining('standing')) }} verfügbar
                         }
-                        <span
-                          class="ticket-availability"
-                          [class.sold-out]="a.remaining(type) === 0"
-                        >
-                          @if (a.remaining(type) === 0) {
-                            Ausverkauft
-                          } @else {
-                            Noch <b>{{ a.count(type) }}</b>
-                            {{ a.unitLabel(type, a.remaining(type)) }} verfügbar
-                          }
-                        </span>
-                      </button>
-                    }
+                      </span>
+                      <div class="kind-action">
+                        <span id="standing-qty-label">Anzahl</span>
+                        <div class="quantity" role="group" aria-labelledby="standing-qty-label">
+                          <button
+                            (click)="booking.changeQty(-1)"
+                            aria-label="Ein Standard-Ticket weniger"
+                            [disabled]="d().standingQty === 0"
+                          >
+                            −</button
+                          ><span aria-live="polite">{{ d().standingQty }}</span
+                          ><button
+                            (click)="booking.changeQty(1)"
+                            aria-label="Ein Standard-Ticket mehr"
+                            [disabled]="d().standingQty >= booking.maxStanding()"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      class="choice ticket-kind"
+                      [class.selected]="d().seats.length > 0"
+                      [class.sold-out]="a.remaining('seated') === 0"
+                    >
+                      <svg ballIcon="seat"></svg>
+                      <h3>{{ typeLabel('seated') }}</h3>
+                      <p>Mit eigenem Platz im Saal deiner Wahl.</p>
+                      <strong>{{ money(inventory.prices().seated) }}</strong>
+                      <small class="student-price">pro Platz, inklusive Eintritt</small>
+                      <span
+                        class="ticket-availability"
+                        [class.sold-out]="a.remaining('seated') === 0"
+                      >
+                        @if (a.remaining('seated') === 0) {
+                          Ausverkauft
+                        } @else {
+                          Noch <b>{{ a.count('seated') }}</b>
+                          {{ a.unitLabel('seated', a.remaining('seated')) }} verfügbar
+                        }
+                      </span>
+                      <div class="kind-action">
+                        <span aria-live="polite">{{
+                          d().seats.length === 0
+                            ? 'Noch kein Platz gewählt'
+                            : d().seats.length === 1
+                              ? '1 Platz gewählt'
+                              : d().seats.length + ' Plätze gewählt'
+                        }}</span>
+                        @if (a.remaining('seated') > 0) {
+                          <button class="text-link" type="button" (click)="scrollToPlan()">
+                            Im Saalplan wählen
+                          </button>
+                        }
+                      </div>
+                    </div>
                   </div>
                   <p class="availability-note">
                     Aktuelle Verfügbarkeit. Offene Reservierungen sind bereits abgezogen; deine
@@ -123,57 +170,42 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                       <svg ballIcon="info"></svg> {{ msg }}
                     </div>
                   }
-                  @if (d().type === 'standing') {
-                    <div class="quantity-row">
-                      <span>Wie viele Tickets brauchst du?</span>
-                      <div class="quantity">
-                        <button
-                          (click)="booking.changeQty(-1)"
-                          aria-label="Ein Ticket weniger"
-                          [disabled]="d().qty === 1"
-                        >
-                          −</button
-                        ><span aria-live="polite">{{ d().qty }}</span
-                        ><button
-                          (click)="booking.changeQty(1)"
-                          aria-label="Ein Ticket mehr"
-                          [disabled]="d().qty >= maxStanding()"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                    @if (d().qty > a.remaining('standing')) {
-                      <p class="error" role="status">
-                        Für diese Anzahl sind nicht mehr genügend Standard-Tickets verfügbar. Bitte
-                        passe deine Auswahl an.
+                  @if (d().standingQty > a.remaining('standing')) {
+                    <p class="error" role="status">
+                      Für diese Anzahl sind nicht mehr genügend Standard-Tickets verfügbar. Bitte
+                      passe deine Auswahl an.
+                    </p>
+                  }
+                  @if (d().mode === 'student' && auth.loggedIn()) {
+                    @if (auth.studentDiscountAvailable()) {
+                      <label class="check-field student-ticket"
+                        ><input
+                          type="checkbox"
+                          [checked]="d().studentDiscount"
+                          (change)="booking.setStudentDiscount(checked($event))"
+                        /><span
+                          ><strong
+                            >1 × HTL-Schüler-Ticket um
+                            {{ money(inventory.prices().standingStudent) }}</strong
+                          >
+                          statt {{ money(inventory.prices().standing) }} – einmal pro HTL-Account,
+                          gilt für ein Standard-Ticket. Weitere Tickets kosten den regulären
+                          Preis.</span
+                        ></label
+                      >
+                    } @else {
+                      <p class="note-line">
+                        <svg ballIcon="info"></svg> Dein vergünstigtes HTL-Schüler-Ticket ist
+                        bereits gebucht – weitere Tickets kosten den regulären Preis.
                       </p>
                     }
-                    @if (d().mode === 'student' && auth.loggedIn()) {
-                      @if (auth.studentDiscountAvailable()) {
-                        <label class="check-field student-ticket"
-                          ><input
-                            type="checkbox"
-                            [checked]="d().studentDiscount"
-                            (change)="booking.setStudentDiscount(checked($event))"
-                          /><span
-                            ><strong
-                              >1 × HTL-Schüler-Ticket um
-                              {{ money(inventory.prices().standingStudent) }}</strong
-                            >
-                            statt {{ money(inventory.prices().standing) }} – einmal pro HTL-Account.
-                            Weitere Tickets kosten {{ money(inventory.prices().standing) }}.</span
-                          ></label
-                        >
-                      } @else {
-                        <p class="note-line">
-                          <svg ballIcon="info"></svg> Dein vergünstigtes HTL-Schüler-Ticket ist
-                          bereits gebucht – weitere Tickets kosten
-                          {{ money(inventory.prices().standing) }}.
-                        </p>
-                      }
-                    }
-                  } @else {
+                  }
+                  <div class="seat-section" id="seat-plan">
+                    <h3>Sitzplätze wählen <span class="optional">optional</span></h3>
+                    <p class="small muted">
+                      Tippe auf freie Plätze, um sie zu deiner Bestellung hinzuzufügen – nochmal
+                      tippen entfernt sie wieder.
+                    </p>
                     <div class="hall-tabs" aria-label="Saal wählen">
                       @for (name of inventory.halls(); track name; let i = $index) {
                         <button
@@ -226,9 +258,11 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                       </div>
                     </div>
                     <p class="note-line">
-                      <svg ballIcon="info"></svg> Bis zu 6 Plätze, auch in verschiedenen Sälen.
+                      <svg ballIcon="info"></svg> Bis zu {{ inventory.maxPerOrder() }} Tickets pro
+                      Bestellung (Standard-Tickets und Sitzplätze zusammen), auch in verschiedenen
+                      Sälen.
                     </p>
-                  }
+                  </div>
                 </section>
               }
               @case (2) {
@@ -331,8 +365,12 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                     <dt>Zugang</dt>
                     <dd>{{ student() ? 'Schülerkonto' : 'Gastbuchung' }}</dd>
                     <dt>Tickets</dt>
-                    <dd>{{ booking.quantity() }} × {{ typeLabel(d().type) }}</dd>
-                    @if (d().seats.length && d().type === 'seated') {
+                    <dd>
+                      {{
+                        ticketSummary({ standingQty: d().standingQty, seatedQty: d().seats.length })
+                      }}
+                    </dd>
+                    @if (d().seats.length) {
                       <dt>Deine Plätze</dt>
                       <dd>
                         @for (s of d().seats; track $index) {
@@ -401,43 +439,111 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
           <aside class="summary" aria-label="Deine Buchungsübersicht">
             <span class="eyebrow">Dein Boxenstopp</span>
             <h2>Dein Abend beginnt hier.</h2>
-            <div class="summary-mode">
-              <span>Bestellung als</span><strong>{{ orderModeLabel() }}</strong>
-            </div>
-            @if (booking.studentTicketActive()) {
-              <div class="summary-row">
-                <span>1 × HTL-Schüler-Ticket</span
-                ><span>{{ money(inventory.prices().standingStudent) }}</span>
-              </div>
-            }
-            @if (booking.regularTickets() > 0 || !booking.studentTicketActive()) {
-              <div class="summary-row">
-                <span>{{ booking.regularTickets() }} × {{ typeLabel(d().type) }}</span
-                ><span>{{ money(inventory.prices()[d().type]) }} / Pers.</span>
-              </div>
-            }
-            @if (d().type === 'seated') {
-              @for (s of d().seats; track $index) {
-                <div class="summary-row">
-                  <span>{{ inventory.seatLabel(s) }}</span>
+            <span class="summary-badge" [class.discount]="booking.studentTicketActive()">
+              <svg [ballIcon]="d().mode === 'student' ? 'shield' : 'user'"></svg>{{ modeBadge() }}
+            </span>
+            <div
+              class="cart"
+              [class.editable]="step() === 1"
+              aria-label="Warenkorb"
+              aria-live="polite"
+            >
+              @if (booking.quantity() === 0) {
+                <p class="cart-empty">
+                  Noch keine Tickets gewählt. Wähle Standard-Tickets, Sitzplätze oder beides.
+                </p>
+              }
+              @if (d().standingQty > 0) {
+                <div class="cart-group">
+                  <div class="cart-row cart-head">
+                    <span class="cart-label">{{ typeLabel('standing') }}</span>
+                    @if (step() === 1) {
+                      <span class="cart-stepper" role="group" aria-label="Anzahl Standard-Tickets">
+                        <button
+                          type="button"
+                          (click)="booking.changeQty(-1)"
+                          aria-label="Ein Standard-Ticket weniger"
+                        >
+                          −</button
+                        ><span class="cart-stepper-value">{{ d().standingQty }}</span
+                        ><button
+                          type="button"
+                          (click)="booking.changeQty(1)"
+                          aria-label="Ein Standard-Ticket mehr"
+                          [disabled]="d().standingQty >= booking.maxStanding()"
+                        >
+                          +
+                        </button>
+                      </span>
+                      <button
+                        type="button"
+                        class="cart-remove"
+                        (click)="booking.setStandingQty(0)"
+                        aria-label="Alle Standard-Tickets entfernen"
+                      >
+                        <svg ballIcon="close"></svg>
+                      </button>
+                    } @else {
+                      <span class="cart-count">{{ d().standingQty }} ×</span>
+                    }
+                  </div>
+                  @if (booking.studentTicketActive()) {
+                    <div class="cart-row">
+                      <span class="cart-label">1 × HTL-Schülerpreis</span
+                      ><span class="cart-price">{{
+                        money(inventory.prices().standingStudent)
+                      }}</span>
+                    </div>
+                  }
+                  @if (booking.regularTickets() > 0) {
+                    <div class="cart-row">
+                      <span class="cart-label"
+                        >{{ booking.regularTickets() }} ×
+                        {{ money(inventory.prices().standing) }}</span
+                      ><span class="cart-price">{{
+                        money(inventory.prices().standing * booking.regularTickets())
+                      }}</span>
+                    </div>
+                  }
                 </div>
               }
-            }
-            @if (d().printed) {
-              <div class="summary-row">
-                <span>{{ booking.quantity() }} × gedruckte Ballkarte</span
-                ><span>{{ money(booking.printFee()) }}</span>
-              </div>
-            }
-            <div class="summary-row">
-              <span>Ticketausgabe</span
-              ><span>{{
-                d().printed === null
-                  ? 'Noch offen'
-                  : d().printed
-                    ? 'Digital + gedruckt'
-                    : 'Nur digital'
-              }}</span>
+              @if (d().seats.length > 0) {
+                <div class="cart-group">
+                  <div class="cart-row cart-head">
+                    <span class="cart-label">{{ typeLabel('seated') }}</span><span
+                      class="cart-count"
+                      >{{ d().seats.length }} ×</span
+                    >
+                  </div>
+                  @for (g of seatGroups(); track g.hall) {
+                    <span class="cart-sub">{{ g.hall }}</span>
+                    @for (s of g.seats; track $index) {
+                      <div class="cart-row">
+                        <span class="cart-label">Tisch {{ s.table }} · Platz {{ s.seat }}</span
+                        ><span class="cart-price">{{ money(inventory.prices().seated) }}</span>
+                        @if (step() === 1) {
+                          <button
+                            type="button"
+                            class="cart-remove"
+                            (click)="booking.removeSeat(s)"
+                            [attr.aria-label]="inventory.seatLabel(s) + ' entfernen'"
+                          >
+                            <svg ballIcon="close"></svg>
+                          </button>
+                        }
+                      </div>
+                    }
+                  }
+                </div>
+              }
+              @if (d().printed) {
+                <div class="cart-group">
+                  <div class="cart-row">
+                    <span class="cart-label">{{ booking.quantity() }} × gedruckte Ballkarte</span
+                    ><span class="cart-price">{{ money(booking.printFee()) }}</span>
+                  </div>
+                </div>
+              }
             </div>
             <div class="summary-total">
               <span>Gesamt</span><strong>{{ money(booking.total()) }}</strong>
@@ -454,7 +560,9 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                       ? config.closedLabel()
                       : booking.busy()
                         ? 'Plätze werden reserviert …'
-                        : 'Weiter zu deinen Daten'
+                        : booking.quantity() === 0
+                          ? 'Wähle mindestens 1 Ticket'
+                          : 'Weiter zu deinen Daten'
                   }}
                 </button>
               }
@@ -494,22 +602,25 @@ export class BookingPage {
   readonly d = this.booking.draft;
   readonly step = this.booking.step;
   readonly student = computed(() => this.d().mode === 'student');
-  readonly maxStanding = computed(() =>
-    Math.min(this.inventory.maxPerOrder(), this.inventory.remaining('standing')),
-  );
   readonly a = availabilityView(this.inventory);
-  readonly types = ['standing', 'seated'] as const;
   readonly stepNames = ['Ticket & Platz', 'Deine Daten', 'Überprüfen', 'Bestätigung'];
   readonly money = money;
   readonly typeLabel = typeLabel;
+  readonly ticketSummary = ticketSummary;
 
   constructor() {
     // While seats are being chosen, keep the plan fresh so seats others just reserved show up.
     const poll = setInterval(() => {
-      if (this.step() === 1 && this.d().type === 'seated' && !this.booking.busy())
-        void this.booking.refreshPlan();
+      if (this.step() === 1 && !this.booking.busy()) void this.booking.refreshPlan();
     }, 15_000);
     inject(DestroyRef).onDestroy(() => clearInterval(poll));
+  }
+
+  scrollToPlan(): void {
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    document
+      .getElementById('seat-plan')
+      ?.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
   }
 
   isSelected(table: number, seat: number): boolean {
@@ -543,17 +654,14 @@ export class BookingPage {
     else this.modal.openLogin('checkout');
   }
 
-  /** Summary line: guest at the regular price or the student discount. */
-  readonly orderModeLabel = computed(() => {
-    const prices = this.inventory.prices();
-    if (this.booking.studentTicketActive()) {
-      return `HTL-Schülerrabatt · 1× ${money(prices.standingStudent)} + weitere ${money(prices.standing)}`;
-    }
-    if (this.d().mode === 'student') return 'HTL-Schüler:in · Regulärer Preis';
-    return this.d().type === 'standing'
-      ? `Gast · ${money(prices.standing)}`
-      : 'Gast · Regulärer Preis';
+  /** One short pill above the cart; the prices themselves are in the line items. */
+  readonly modeBadge = computed(() => {
+    if (this.booking.studentTicketActive()) return 'HTL-Schülerrabatt aktiv';
+    return this.d().mode === 'student' ? 'HTL-Account' : 'Gastbestellung';
   });
+
+  /** Chosen seats by hall (hall order), so the hall name shows once above its seats. */
+  readonly seatGroups = computed(() => seatGroups(this.d().seats, this.inventory.halls()));
 
   submitContact(event: SubmitEvent): void {
     event.preventDefault();
