@@ -1,6 +1,7 @@
 package org.acme.ball;
 
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
@@ -17,7 +18,7 @@ import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.acme.ball.dto.SeatDto;
+import org.acme.ball.dto.TableSeatsDto;
 import org.acme.ball.service.SeatService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,12 +39,13 @@ class SeatHoldTest {
         given().post("/api/test/reset").then().statusCode(204);
     }
 
-    private static Map<String, Integer> seat(int hall, int table, int seat) {
-        return Map.of("hall", hall, "table", table, "seat", seat);
+    /** {@code qty} seats at a table; the server assigns the seats. */
+    private static Map<String, Integer> table(int hall, int table, int qty) {
+        return Map.of("hall", hall, "table", table, "qty", qty);
     }
 
-    private static ValidatableResponse hold(String client, List<Map<String, Integer>> positions) {
-        return given().contentType(ContentType.JSON).body(Map.of("clientToken", client, "seats", positions))
+    private static ValidatableResponse hold(String client, List<Map<String, Integer>> tables) {
+        return given().contentType(ContentType.JSON).body(Map.of("clientToken", client, "tables", tables))
             .post("/api/seats/hold").then();
     }
 
@@ -52,9 +54,9 @@ class SeatHoldTest {
             .extract().jsonPath().getList("occupiedSeats");
     }
 
-    private static ValidatableResponse order(String client, List<Map<String, Integer>> positions) {
+    private static ValidatableResponse order(String client, List<Map<String, Integer>> tables) {
         Map<String, Object> body = new HashMap<>(Map.of("name", "Gast", "email", "gast@example.invalid",
-            "mode", "guest", "type", "seated", "qty", 0, "seats", positions, "consent", true, "printed", false));
+            "mode", "guest", "type", "seated", "qty", 0, "tables", tables, "consent", true, "printed", false));
         if (client != null) {
             body.put("clientToken", client);
         }
@@ -63,63 +65,65 @@ class SeatHoldTest {
 
     @Test
     void holdBlocksTheSeatsForEveryoneElseForTenMinutes() {
-        String until = hold(ANNA, List.of(seat(0, 2, 3), seat(0, 2, 4))).statusCode(200)
-            .body("seats", hasSize(2)).body("holdExpiresAt", notNullValue()).extract().path("holdExpiresAt");
+        // Table 5 in the Bildersaal has 4 seats.
+        String until = hold(ANNA, List.of(table(0, 5, 3))).statusCode(200)
+            .body("tables", equalTo(List.of(table(0, 5, 3)))).body("holdExpiresAt", notNullValue())
+            .extract().path("holdExpiresAt");
         Duration left = Duration.between(Instant.now(), OffsetDateTime.parse(until).toInstant());
         assertEquals(10, Math.round(left.toSeconds() / 60.0), "about 10 minutes");
 
         // Others see them as taken; Anna does not (her own selection stays selectable).
-        assertEquals(2, occupiedFor(BEN).size());
+        assertEquals(3, occupiedFor(BEN).size());
         assertEquals(0, occupiedFor(ANNA).size());
-        given().get("/api/inventory").then().body("occupiedSeats", hasSize(2));
+        given().get("/api/inventory").then().body("occupiedSeats", hasSize(3));
 
-        // Ben cannot hold or order an overlapping seat; the 409 names it.
-        hold(BEN, List.of(seat(0, 2, 4), seat(0, 2, 5))).statusCode(409).body("code", equalTo("SEAT_TAKEN"))
-            .body("message", equalTo("Mindestens ein ausgewählter Platz wurde gerade von jemand anderem reserviert."))
-            .body("seats", equalTo(List.of(seat(0, 2, 4))));
-        order(BEN, List.of(seat(0, 2, 3))).statusCode(409).body("code", equalTo("SEAT_TAKEN"));
-        order(null, List.of(seat(0, 2, 3))).statusCode(409);
-        // ...but a free seat next to them.
-        hold(BEN, List.of(seat(0, 2, 5))).statusCode(200);
+        // Ben cannot hold or order more than what is left; the 409 says how many are still free.
+        hold(BEN, List.of(table(0, 5, 2))).statusCode(409).body("code", equalTo("SEAT_TAKEN"))
+            .body("message", equalTo("An mindestens einem Tisch sind inzwischen nicht mehr genug Plätze frei."))
+            .body("tables", equalTo(List.of(table(0, 5, 1))));
+        order(BEN, List.of(table(0, 5, 2))).statusCode(409).body("code", equalTo("SEAT_TAKEN"));
+        order(null, List.of(table(0, 5, 2))).statusCode(409);
+        // ...but the last free seat.
+        hold(BEN, List.of(table(0, 5, 1))).statusCode(200);
     }
 
     @Test
-    void theHolderOrdersHerSeatsAndTheHoldBecomesTheReservation() {
-        hold(ANNA, List.of(seat(1, 1, 1), seat(1, 1, 2))).statusCode(200);
-        order(ANNA, List.of(seat(1, 1, 1), seat(1, 1, 2))).statusCode(201).body("qty", equalTo(2));
+    void theHolderGetsHerHeldSeatsAndTheHoldBecomesTheReservation() {
+        hold(ANNA, List.of(table(1, 150, 2))).statusCode(200);
+        hold(BEN, List.of(table(1, 150, 2))).statusCode(200);
+        order(ANNA, List.of(table(1, 150, 2))).statusCode(201).body("qty", equalTo(2))
+            .body("seats.seat", contains(1, 2));
         // Now reserved by the order: taken for everyone, Anna included.
-        assertEquals(2, occupiedFor(ANNA).size());
-        hold(ANNA, List.of(seat(1, 1, 1))).statusCode(409);
+        assertEquals(4, occupiedFor(ANNA).size());
     }
 
     @Test
     void aNewSelectionReplacesTheOldHoldAndReleaseFreesEverything() {
-        hold(ANNA, List.of(seat(2, 4, 1), seat(2, 4, 2))).statusCode(200);
-        hold(ANNA, List.of(seat(2, 4, 2), seat(2, 4, 3))).statusCode(200);
-        assertEquals(2, occupiedFor(BEN).size(), "seat 1 released, seats 2 and 3 held");
-        hold(BEN, List.of(seat(2, 4, 1))).statusCode(200);
+        hold(ANNA, List.of(table(2, 203, 2))).statusCode(200);
+        hold(ANNA, List.of(table(2, 202, 3))).statusCode(200);
+        assertEquals(3, occupiedFor(BEN).size(), "the seats at table 203 are released");
+        hold(BEN, List.of(table(2, 203, 1))).statusCode(200);
 
         given().contentType(ContentType.JSON).body(Map.of("clientToken", ANNA)).post("/api/seats/release")
             .then().statusCode(204);
-        assertEquals(1, occupiedFor(ANNA).size(), "only Ben's hold on seat 1 is left");
-        hold(BEN, List.of(seat(2, 4, 2), seat(2, 4, 3))).statusCode(200);
+        assertEquals(1, occupiedFor(ANNA).size(), "only Ben's hold is left");
     }
 
     @Test
     void anExpiredHoldNoLongerBlocks() {
         Instant past = Instant.now().minus(Duration.ofMinutes(11));
-        seats.hold(List.of(new SeatDto(0, 3, 7)), ANNA, past);
+        seats.hold(List.of(new TableSeatsDto(0, 5, 4)), ANNA, past);
         assertEquals(0, occupiedFor(BEN).size());
-        hold(BEN, List.of(seat(0, 3, 7))).statusCode(200);
+        hold(BEN, List.of(table(0, 5, 4))).statusCode(200);
     }
 
     @Test
     void invalidHoldRequestsAreRejected() {
-        hold("kurz", List.of(seat(0, 1, 1))).statusCode(400).body("code", equalTo("INVALID_CLIENT_TOKEN"));
+        hold("kurz", List.of(table(0, 2, 1))).statusCode(400).body("code", equalTo("INVALID_CLIENT_TOKEN"));
         hold(ANNA, List.of()).statusCode(400);
-        hold(ANNA, List.of(seat(0, 1, 1), seat(0, 1, 1))).statusCode(400);
-        hold(ANNA, List.of(seat(0, 9, 1))).statusCode(400);
-        hold(ANNA, List.of(seat(0, 1, 1), seat(0, 1, 2), seat(0, 1, 3), seat(0, 1, 4), seat(0, 1, 5),
-            seat(0, 1, 6), seat(0, 1, 7))).statusCode(400);
+        hold(ANNA, List.of(table(0, 2, 1), table(0, 2, 1))).statusCode(400);
+        hold(ANNA, List.of(table(0, 2, 0))).statusCode(400);
+        hold(ANNA, List.of(table(0, 1, 1))).statusCode(400).body("code", equalTo("INVALID_SEATS"));
+        hold(ANNA, List.of(table(0, 2, 7))).statusCode(400);
     }
 }

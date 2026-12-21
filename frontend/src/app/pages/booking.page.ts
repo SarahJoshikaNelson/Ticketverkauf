@@ -1,9 +1,11 @@
-import { Component, DestroyRef, computed, inject } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { AuthService } from '../core/auth.service';
 import { BookingStore } from '../core/booking.store';
 import { ConfigStore } from '../core/config.store';
-import { money, seatGroups, ticketSummary, typeLabel } from '../core/format';
-import { InventoryStore } from '../core/inventory.store';
+import { money, tableGroups, ticketSummary, typeLabel } from '../core/format';
+import { HALL_OUTLINES } from '../core/hall-outlines';
+import { InventoryStore, seatCount } from '../core/inventory.store';
+import { TableLayout } from '../core/models';
 import { ModalService } from '../core/modal.service';
 import { SessionService } from '../core/session.service';
 import { FooterComponent } from '../layout/footer.component';
@@ -11,11 +13,133 @@ import { HeaderComponent } from '../layout/header.component';
 import { IconDirective } from '../layout/icon.directive';
 import { availabilityView } from './availability';
 import { AvailabilityOverviewComponent } from './availability-overview.component';
+import { FloorPlanComponent, TableView } from './floor-plan.component';
+
+/** Size of the seat popup next to a table (desktop, width also in the styles), to keep it in the window. */
+const POPUP_WIDTH = 248;
+const POPUP_HEIGHT = 190;
+/** Page scroll (px) the desktop popup tolerates before it closes. */
+const SCROLL_SLOP = 48;
+/** Phones: map instead of a static plan, popup as a sheet, bottom bar (same breakpoint as the CSS). */
+const PHONE = '(max-width: 650px)';
 
 @Component({
   selector: 'ball-booking-page',
-  imports: [HeaderComponent, FooterComponent, IconDirective, AvailabilityOverviewComponent],
-  host: { style: 'display: contents' },
+  imports: [
+    HeaderComponent,
+    FooterComponent,
+    IconDirective,
+    AvailabilityOverviewComponent,
+    FloorPlanComponent,
+  ],
+  host: {
+    style: 'display: contents',
+    '(document:click)': 'onDocumentClick($event)',
+    '(document:keydown.escape)': 'closePopup()',
+    '(window:resize)': 'onWindowResize()',
+    '(window:scroll)': 'onWindowScroll()',
+  },
+  styles: `
+    .seat-popup {
+      position: fixed;
+      z-index: 50;
+      width: 248px;
+      box-sizing: border-box;
+      padding: 16px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      box-shadow: 0 10px 30px rgba(60, 20, 30, 0.18);
+    }
+    .seat-popup-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .seat-popup-head span,
+    .seat-popup p {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .seat-popup p {
+      margin: 4px 0 14px;
+    }
+    .seat-popup .quantity {
+      justify-content: space-between;
+    }
+    .seat-popup .quantity span {
+      flex: 1;
+    }
+    .seat-popup .button {
+      width: 100%;
+      margin-top: 14px;
+    }
+    .mobile-bar,
+    .mobile-bar-space {
+      display: none;
+    }
+    @media (max-width: 650px) {
+      /* The plan box spans the full screen width, so tables get as big as possible. */
+      .hall-plan {
+        margin-inline: calc(50% - 50vw);
+        padding-inline: 6px;
+        border-inline: 0;
+        border-radius: 0;
+      }
+      /* Hall pills in one row that scrolls sideways. */
+      .hall-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .hall-tabs .pill {
+        flex: 0 0 auto;
+        white-space: nowrap;
+      }
+      /* Selection and "Weiter" always in reach while choosing. */
+      .mobile-bar {
+        display: flex;
+        position: fixed;
+        z-index: 40;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
+        background: #fff;
+        border-top: 1px solid var(--line);
+        box-shadow: 0 -6px 20px rgba(60, 20, 30, 0.08);
+      }
+      .mobile-bar div {
+        display: grid;
+        font-size: 0.8rem;
+        color: var(--muted);
+      }
+      .mobile-bar strong {
+        font-size: 1rem;
+        color: var(--ink);
+      }
+      .mobile-bar .button {
+        flex: 0 0 auto;
+      }
+      .mobile-bar-space {
+        display: block;
+        height: 84px;
+      }
+      .seat-popup {
+        left: 0 !important;
+        right: 0;
+        top: auto !important;
+        bottom: 0;
+        width: auto;
+        border-radius: 14px 14px 0 0;
+        padding-bottom: calc(16px + env(safe-area-inset-bottom));
+      }
+    }
+  `,
   template: `
     <ball-header active="tickets" />
     @if (!ready()) {
@@ -126,7 +250,7 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                     </div>
                     <div
                       class="choice ticket-kind"
-                      [class.selected]="d().seats.length > 0"
+                      [class.selected]="booking.seatedQty() > 0"
                       [class.sold-out]="a.remaining('seated') === 0"
                     >
                       <svg ballIcon="seat"></svg>
@@ -147,11 +271,11 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                       </span>
                       <div class="kind-action">
                         <span aria-live="polite">{{
-                          d().seats.length === 0
+                          booking.seatedQty() === 0
                             ? 'Noch kein Platz gewählt'
-                            : d().seats.length === 1
+                            : booking.seatedQty() === 1
                               ? '1 Platz gewählt'
-                              : d().seats.length + ' Plätze gewählt'
+                              : booking.seatedQty() + ' Plätze gewählt'
                         }}</span>
                         @if (a.remaining('seated') > 0) {
                           <button class="text-link" type="button" (click)="scrollToPlan()">
@@ -203,8 +327,8 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                   <div class="seat-section" id="seat-plan">
                     <h3>Sitzplätze wählen <span class="optional">optional</span></h3>
                     <p class="small muted">
-                      Tippe auf freie Plätze, um sie zu deiner Bestellung hinzuzufügen – nochmal
-                      tippen entfernt sie wieder.
+                      Tippe auf einen Tisch und wähle, wie viele Plätze du dort möchtest. Die Plätze
+                      am Tisch werden dir zugeteilt.
                     </p>
                     <div class="hall-tabs" aria-label="Saal wählen">
                       @for (name of inventory.halls(); track name; let i = $index) {
@@ -225,33 +349,18 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                       {{ inventory.halls()[d().hall] }}:
                       <strong
                         >{{ inventory.remaining('seated', d().hall) }} von
-                        {{ inventory.seatsPerHall() }} Sitzplätzen</strong
+                        {{ inventory.capacity(d().hall) }} Sitzplätzen</strong
                       >
                       noch verfügbar.
                     </p>
                     <div class="hall-plan">
-                      <div class="stage">Tanzfläche / Bühne</div>
-                      <div class="tables">
-                        @for (table of inventory.tables(); track table) {
-                          <div class="table-wrap">
-                            <div class="seat-table">
-                              <span>Tisch {{ table }}</span>
-                              @for (seat of inventory.seatNumbers(); track seat) {
-                                <button
-                                  class="seat-btn"
-                                  [class.selected]="isSelected(table, seat)"
-                                  (click)="booking.toggleSeat(table, seat)"
-                                  [disabled]="isOccupied(table, seat)"
-                                  [attr.aria-pressed]="isSelected(table, seat)"
-                                  [attr.aria-label]="seatAria(table, seat)"
-                                >
-                                  {{ seat }}
-                                </button>
-                              }
-                            </div>
-                          </div>
-                        }
-                      </div>
+                      <ball-floor-plan
+                        [tables]="hallTables()"
+                        [outline]="outlines[inventory.halls()[d().hall]]"
+                        [table]="tableView"
+                        [map]="mobile()"
+                        (pickTable)="pickTable($event)"
+                      />
                       <div class="seat-legend">
                         <span><i></i>Frei</span><span><i class="selected"></i>Deine Auswahl</span
                         ><span><i class="occupied"></i>Belegt</span>
@@ -367,17 +476,20 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                     <dt>Tickets</dt>
                     <dd>
                       {{
-                        ticketSummary({ standingQty: d().standingQty, seatedQty: d().seats.length })
+                        ticketSummary({
+                          standingQty: d().standingQty,
+                          seatedQty: booking.seatedQty(),
+                        })
                       }}
                     </dd>
-                    @if (d().seats.length) {
+                    @if (d().tables.length) {
                       <dt>Deine Plätze</dt>
                       <dd>
-                        @for (s of d().seats; track $index) {
+                        @for (t of d().tables; track $index) {
                           @if (!$first) {
                             <br />
                           }
-                          {{ inventory.seatLabel(s) }}
+                          {{ inventory.tableSeatsLabel(t) }}
                         }
                       </dd>
                     }
@@ -507,26 +619,30 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
                   }
                 </div>
               }
-              @if (d().seats.length > 0) {
+              @if (booking.seatedQty() > 0) {
                 <div class="cart-group">
                   <div class="cart-row cart-head">
                     <span class="cart-label">{{ typeLabel('seated') }}</span><span
                       class="cart-count"
-                      >{{ d().seats.length }} ×</span
+                      >{{ booking.seatedQty() }} ×</span
                     >
                   </div>
-                  @for (g of seatGroups(); track g.hall) {
+                  @for (g of tableGroups(); track g.hall) {
                     <span class="cart-sub">{{ g.hall }}</span>
-                    @for (s of g.seats; track $index) {
+                    @for (t of g.tables; track t.table) {
                       <div class="cart-row">
-                        <span class="cart-label">Tisch {{ s.table }} · Platz {{ s.seat }}</span
-                        ><span class="cart-price">{{ money(inventory.prices().seated) }}</span>
+                        <span class="cart-label"
+                          >Tisch {{ t.table }} · {{ t.qty }}
+                          {{ t.qty === 1 ? 'Platz' : 'Plätze' }}</span
+                        ><span class="cart-price">{{
+                          money(inventory.prices().seated * t.qty)
+                        }}</span>
                         @if (step() === 1) {
                           <button
                             type="button"
                             class="cart-remove"
-                            (click)="booking.removeSeat(s)"
-                            [attr.aria-label]="inventory.seatLabel(s) + ' entfernen'"
+                            (click)="booking.removeTable(t)"
+                            [attr.aria-label]="inventory.tableSeatsLabel(t) + ' entfernen'"
                           >
                             <svg ballIcon="close"></svg>
                           </button>
@@ -586,6 +702,71 @@ import { AvailabilityOverviewComponent } from './availability-overview.component
           </aside>
         </div>
       </main>
+      <!-- Outside the step panel: its animation transform would pin position:fixed to the panel. -->
+      @if (step() === 1) {
+        <div class="mobile-bar-space"></div>
+        <div class="mobile-bar">
+          <div>
+            <span>{{
+              booking.quantity() === 1 ? '1 Ticket' : booking.quantity() + ' Tickets'
+            }}</span><strong>{{ money(booking.total()) }}</strong>
+          </div>
+          <button
+            class="button yellow"
+            (click)="continueToDetails()"
+            [disabled]="!booking.selectionAvailable() || booking.busy() || !config.open()"
+          >
+            {{
+              !config.open()
+                ? config.closedLabel()
+                : booking.busy()
+                  ? 'Wird reserviert …'
+                  : 'Weiter'
+            }}
+          </button>
+        </div>
+      }
+      @if (popup(); as p) {
+        <div
+          class="seat-popup"
+          role="dialog"
+          [attr.aria-label]="'Plätze an Tisch ' + p.table"
+          [style.left.px]="p.x"
+          [style.top.px]="p.y"
+        >
+          <div class="seat-popup-head">
+            <strong>Tisch {{ p.table }}</strong
+            ><span>{{ inventory.halls()[d().hall] }}</span>
+          </div>
+          <p>
+            Noch {{ inventory.freeAt(d().hall, p.table) - booking.seatsAt(p.table) }} von
+            {{ tableSize(p.table) }} Plätzen frei
+          </p>
+          <div class="quantity">
+            <button
+              (click)="booking.changeTableSeats(p.table, -1)"
+              aria-label="Ein Platz weniger"
+              [disabled]="booking.seatsAt(p.table) === 0"
+            >
+              −</button
+            ><span aria-live="polite"
+              >{{ booking.seatsAt(p.table) }}
+              {{ booking.seatsAt(p.table) === 1 ? 'Platz' : 'Plätze' }}</span
+            ><button
+              class="seat-popup-more"
+              (click)="booking.changeTableSeats(p.table, 1)"
+              aria-label="Ein Platz mehr"
+              [disabled]="
+                booking.seatsAt(p.table) >= inventory.freeAt(d().hall, p.table) ||
+                booking.quantity() >= inventory.maxPerOrder()
+              "
+            >
+              +
+            </button>
+          </div>
+          <button class="button" (click)="closePopup()">Fertig</button>
+        </div>
+      }
     }
     <ball-footer />
   `,
@@ -613,7 +794,15 @@ export class BookingPage {
     const poll = setInterval(() => {
       if (this.step() === 1 && !this.booking.busy()) void this.booking.refreshPlan();
     }, 15_000);
-    inject(DestroyRef).onDestroy(() => clearInterval(poll));
+    const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => clearInterval(poll));
+    const phone = window.matchMedia?.(PHONE);
+    const onChange = (e: MediaQueryListEvent) => {
+      this.mobile.set(e.matches);
+      this.closePopup();
+    };
+    phone?.addEventListener('change', onChange);
+    destroyRef.onDestroy(() => phone?.removeEventListener('change', onChange));
   }
 
   scrollToPlan(): void {
@@ -623,23 +812,80 @@ export class BookingPage {
       ?.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
   }
 
-  isSelected(table: number, seat: number): boolean {
-    const d = this.d();
-    return d.seats.some((s) => s.hall === d.hall && s.table === table && s.seat === seat);
+  /** Phones: the plan is a map (drag and pinch) and the popup is a sheet at the bottom. */
+  readonly mobile = signal(window.matchMedia?.(PHONE).matches ?? false);
+  readonly hallTables = computed(() => this.inventory.tables(this.d().hall));
+  readonly outlines = HALL_OUTLINES;
+
+  /** `scrollY`: the page's scroll position when the popup opened. */
+  private readonly picked = signal<{
+    hall: number;
+    table: number;
+    x: number;
+    y: number;
+    scrollY: number;
+  } | null>(null);
+  /** The open seat popup (screen position on desktop), if its table is in the hall shown. */
+  readonly popup = computed(() => {
+    const p = this.picked();
+    return p && p.hall === this.d().hall ? p : null;
+  });
+
+  /** Opens the seat popup for the clicked table (a second click on it closes it). */
+  pickTable({ table, anchor }: { table: number; anchor: HTMLElement }): void {
+    if (this.popup()?.table === table) return this.closePopup();
+    const r = anchor.getBoundingClientRect();
+    const fitsRight = r.right + 8 + POPUP_WIDTH <= window.innerWidth - 8;
+    const x = fitsRight ? r.right + 8 : Math.max(8, r.left - 8 - POPUP_WIDTH);
+    const y = Math.max(8, Math.min(r.top, window.innerHeight - POPUP_HEIGHT - 8));
+    this.picked.set({ hall: this.d().hall, table, x, y, scrollY: window.scrollY });
+    setTimeout(() =>
+      document.querySelector<HTMLElement>('.seat-popup-more')?.focus({ preventScroll: true }),
+    );
   }
 
-  isOccupied(table: number, seat: number): boolean {
-    return this.inventory.isOccupied({ hall: this.d().hall, table, seat });
+  closePopup(): void {
+    this.picked.set(null);
   }
 
-  seatAria(table: number, seat: number): string {
-    const state = this.isOccupied(table, seat)
-      ? ', belegt'
-      : this.isSelected(table, seat)
-        ? ', ausgewählt'
-        : '';
-    return `${this.inventory.halls()[this.d().hall]}, Tisch ${table}, Platz ${seat}${state}`;
+  /** Desktop: clicks outside the popup and outside the tables close it. */
+  onDocumentClick(event: MouseEvent): void {
+    if (this.popup() && !(event.target as Element).closest?.('.seat-popup, .fp-hit'))
+      this.closePopup();
   }
+
+  /**
+   * On desktop the popup is pinned next to its table, so real scrolling closes it. Small shifts
+   * (the cart growing next to the plan moves the page a few pixels) keep it open.
+   */
+  onWindowScroll(): void {
+    const p = this.popup();
+    if (p && !this.mobile() && Math.abs(window.scrollY - p.scrollY) > SCROLL_SLOP)
+      this.closePopup();
+  }
+
+  onWindowResize(): void {
+    if (this.popup() && !this.mobile()) this.closePopup();
+  }
+
+  tableSize(table: number): number {
+    const t = this.inventory.tables(this.d().hall).find((x) => x.number === table);
+    return t ? seatCount(t) : 0;
+  }
+
+  readonly tableView = (t: TableLayout): TableView => {
+    const hall = this.d().hall;
+    const free = this.inventory.freeAt(hall, t.number);
+    const selected = this.booking.seatsAt(t.number);
+    const state = selected ? `, ${selected} ausgewählt` : free === 0 ? ', ausgebucht' : '';
+    return {
+      taken: this.inventory.occupiedAt(hall, t.number),
+      selected,
+      active: this.popup()?.table === t.number,
+      disabled: free === 0 && selected === 0,
+      label: `${this.inventory.halls()[hall]}, Tisch ${t.number}: ${free} von ${seatCount(t)} Plätzen frei${state}`,
+    };
+  };
 
   chooseStudent(): void {
     if (!this.booking.chooseStudent()) this.modal.openLogin('checkout');
@@ -660,8 +906,8 @@ export class BookingPage {
     return this.d().mode === 'student' ? 'HTL-Account' : 'Gastbestellung';
   });
 
-  /** Chosen seats by hall (hall order), so the hall name shows once above its seats. */
-  readonly seatGroups = computed(() => seatGroups(this.d().seats, this.inventory.halls()));
+  /** Chosen tables by hall (hall order), so the hall name shows once above its tables. */
+  readonly tableGroups = computed(() => tableGroups(this.d().tables, this.inventory.halls()));
 
   submitContact(event: SubmitEvent): void {
     event.preventDefault();

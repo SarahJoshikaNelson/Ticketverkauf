@@ -116,27 +116,31 @@ describe('Shop: optional HTL login via the two-column choice', () => {
     expect(text(button())).toBe('Wähle mindestens 1 Ticket');
     expect(el.querySelector('.cart-empty')).not.toBeNull();
 
-    // + on the standard card, then two seats from the plan (always visible)
+    // + on the standard card, then one seat at each of two tables from the plan (always visible):
+    // a table opens the seat popup, its + adds a seat there
     el.querySelector<HTMLButtonElement>('[aria-label="Ein Standard-Ticket mehr"]')!.click();
     el.querySelector<HTMLButtonElement>('[aria-label="Ein Standard-Ticket mehr"]')!.click();
     fixture.detectChanges();
-    const free = [...el.querySelectorAll<HTMLButtonElement>('.seat-btn:not(:disabled)')];
-    free[0].click();
-    free[1].click();
-    fixture.detectChanges();
+    const free = [...el.querySelectorAll<HTMLButtonElement>('.fp-hit:not(:disabled)')];
+    for (const table of free.slice(0, 2)) {
+      table.click();
+      fixture.detectChanges();
+      el.querySelector<HTMLButtonElement>('.seat-popup [aria-label="Ein Platz mehr"]')!.click();
+      fixture.detectChanges();
+    }
 
     const cards = [...el.querySelectorAll('.ticket-kind')];
     expect(cards.map((c) => c.classList.contains('selected'))).toEqual([true, true]);
     expect(text(cards[1].querySelector('.kind-action span')!)).toBe('2 Plätze gewählt');
     const heads = [...el.querySelectorAll('.cart-head')].map((h) => text(h.firstElementChild!));
     expect(heads).toEqual(['Standard-Ticket', 'Sitzplatz-Ticket']);
-    expect(el.querySelectorAll('.cart-group .cart-remove').length).toBe(3); // all standard + 2 seats
-    // Seats: hall name once as subtitle, compact "Tisch · Platz" lines, price and × per line
+    expect(el.querySelectorAll('.cart-group .cart-remove').length).toBe(3); // all standard + 2 tables
+    // Seats: hall name once as subtitle, one "Tisch · n Plätze" line per table, price and × per line
     expect(text(el.querySelector('.cart-sub')!)).toBe('Festsaal');
     const seatRow = el
       .querySelectorAll('.cart-group')[1]
       .querySelector('.cart-row:not(.cart-head)')!;
-    expect(text(seatRow.querySelector('.cart-label')!)).toMatch(/^Tisch \d · Platz \d$/);
+    expect(text(seatRow.querySelector('.cart-label')!)).toMatch(/^Tisch \d+ · 1 Platz$/);
     expect(text(seatRow.querySelector('.cart-price')!)).toBe('€ 45,00');
     expect(seatRow.querySelector('.cart-remove')).not.toBeNull();
     // Less noise: no subtotal line, no "Ticketausgabe" row, no "Bestellung als" box
@@ -151,14 +155,14 @@ describe('Shop: optional HTL login via the two-column choice', () => {
     expect(button().disabled).toBe(false);
     expect(text(button())).toBe('Weiter zu deinen Daten');
 
-    // Remove one seat and all standard tickets right in the summary
+    // Remove one table and all standard tickets right in the summary
     el.querySelectorAll<HTMLButtonElement>('.cart-group')[1]
       .querySelector<HTMLButtonElement>('.cart-remove')!
       .click();
     el.querySelector<HTMLButtonElement>('[aria-label="Alle Standard-Tickets entfernen"]')!.click();
     fixture.detectChanges();
     expect(booking.draft().standingQty).toBe(0);
-    expect(booking.draft().seats.length).toBe(1);
+    expect(booking.seatedQty()).toBe(1);
     expect(text(el.querySelector('.summary-total')!)).toContain('€ 45,00');
   });
 

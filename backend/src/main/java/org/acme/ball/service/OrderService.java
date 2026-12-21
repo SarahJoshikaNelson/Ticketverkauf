@@ -20,7 +20,7 @@ import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.CreateOrderRequest;
 import org.acme.ball.dto.OrderDto;
 import org.acme.ball.dto.PaymentDto;
-import org.acme.ball.dto.SeatDto;
+import org.acme.ball.dto.TableSeatsDto;
 import org.acme.ball.entity.BookingMode;
 import org.acme.ball.entity.OrderStatus;
 import org.acme.ball.entity.PaymentMethod;
@@ -127,7 +127,7 @@ public class OrderService {
             throw ApiException.badRequest("INVALID_ORDER", "Ticketauswahl und Zugang sind erforderlich.");
         }
         int standingQty = req.standingTickets();
-        List<SeatDto> requestedSeats = req.seatList();
+        List<TableSeatsDto> requestedTables = req.tableList();
         // Student mode = signed in with the HTL Keycloak account; the order goes to the account's address.
         HtlAccount buyer = null;
         if (req.mode() == BookingMode.STUDENT || req.studentDiscount()) {
@@ -155,17 +155,17 @@ public class OrderService {
             throw ApiException.badRequest("CONSENT_REQUIRED", "Bitte bestätige die Datenschutzhinweise.");
         }
         int max = config.maxPerOrder();
-        int seatedQty = requestedSeats.size();
+        if (requestedTables.stream().anyMatch(t -> t == null || t.qty() < 1)) {
+            throw ApiException.badRequest("INVALID_SEATS", "Bitte wähle gültige Tische und Plätze.");
+        }
+        int seatedQty = requestedTables.stream().mapToInt(TableSeatsDto::qty).sum();
         int qty = standingQty + seatedQty;
         if (standingQty < 0 || standingQty > max) {
             throw ApiException.badRequest("INVALID_QUANTITY", "Pro Buchung sind bis zu %d Tickets möglich.".formatted(max));
         }
-        if (requestedSeats.stream().anyMatch(java.util.Objects::isNull)) {
-            throw ApiException.badRequest("INVALID_SEATS", "Bitte wähle gültige Sitzplätze.");
-        }
         if (qty < 1 || qty > max) {
             throw seatedQty > 0 && standingQty == 0
-                ? ApiException.badRequest("INVALID_SEATS", "Bitte wähle 1 bis %d gültige Sitzplätze.".formatted(max))
+                ? ApiException.badRequest("INVALID_SEATS", "Bitte wähle 1 bis %d Plätze an gültigen Tischen.".formatted(max))
                 : ApiException.badRequest("INVALID_QUANTITY",
                     "Pro Buchung sind 1 bis %d Tickets möglich (Standard-Tickets und Sitzplätze zusammen).".formatted(max));
         }
@@ -204,15 +204,9 @@ public class OrderService {
         List<Seat> locked = List.of();
         if (seatedQty > 0) {
             seats.releaseExpired(now);
-            // Row-locked in ascending seat id, whatever order the guest picked them in; checked
-            // only after the locks are held.
-            locked = seats.lockRequested(requestedSeats);
-            // The session's own holds count as free: the hold becomes this order's reservation.
-            List<SeatDto> taken = seats.unavailable(locked, req.clientToken(), now);
-            if (!taken.isEmpty()) {
-                throw new ApiException(409, "SEAT_TAKEN",
-                    "Ein Platz ist inzwischen belegt. Bitte prüfe deine Auswahl.", taken);
-            }
+            // The server assigns the seats under their row locks. The session's own holds count as
+            // free and are preferred, so the hold becomes this order's reservation.
+            locked = seats.allocate(requestedTables, req.clientToken(), now);
         }
 
         TicketOrder order = new TicketOrder();

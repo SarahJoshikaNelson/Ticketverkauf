@@ -31,33 +31,47 @@ describe('BookingStore', () => {
 
   afterEach(() => http.verify());
 
-  it('limits seat selection to six seats', () => {
+  it('limits the selection to six seats, also across tables', () => {
     booking.setHall(2);
-    for (let seat = 1; seat <= 7; seat++) booking.toggleSeat(4, seat);
-    expect(booking.draft().seats.length).toBe(6);
+    for (let i = 0; i < 4; i++) booking.changeTableSeats(4, 1);
+    booking.setHall(1);
+    for (let i = 0; i < 3; i++) booking.changeTableSeats(3, 1);
+    expect(booking.draft().tables).toEqual([
+      { hall: 2, table: 4, qty: 4 },
+      { hall: 1, table: 3, qty: 2 },
+    ]);
     expect(toast.message()).toBe(
       'Pro Buchung sind bis zu 6 Tickets möglich (Standard-Tickets und Sitzplätze zusammen).',
     );
-    booking.toggleSeat(4, 1);
-    expect(booking.draft().seats.length).toBe(5);
+    booking.changeTableSeats(3, -1);
+    expect(booking.seatedQty()).toBe(5);
     expect(booking.total()).toBe(225);
+    booking.changeTableSeats(3, -1);
+    expect(booking.draft().tables).toEqual([{ hall: 2, table: 4, qty: 4 }]);
+  });
+
+  it('never chooses more seats at a table than are free there', () => {
+    // Table 1 in hall 0: 8 seats, 2 taken by a sample order.
+    for (let i = 0; i < 8; i++) booking.changeTableSeats(1, 1);
+    expect(inventory.freeAt(0, 1)).toBe(6);
+    expect(booking.seatsAt(1)).toBe(6);
   });
 
   describe('standard tickets and seats in one order', () => {
     it('starts empty: "Weiter" needs at least one ticket of any kind', () => {
       expect(booking.quantity()).toBe(0);
       expect(booking.selectionAvailable()).toBe(false);
-      booking.toggleSeat(4, 8);
+      booking.changeTableSeats(4, 1);
       expect(booking.selectionAvailable()).toBe(true);
-      booking.toggleSeat(4, 8);
+      booking.changeTableSeats(4, -1);
       booking.setStandingQty(1);
       expect(booking.selectionAvailable()).toBe(true);
     });
 
     it('adds up both kinds live: subtotals and total', () => {
       booking.setStandingQty(2);
-      booking.toggleSeat(4, 1);
-      booking.toggleSeat(4, 2);
+      booking.changeTableSeats(4, 1);
+      booking.changeTableSeats(4, 1);
       expect(booking.quantity()).toBe(4);
       expect(booking.standingTotal()).toBe(2 * 35);
       expect(booking.seatedTotal()).toBe(2 * 45);
@@ -68,9 +82,9 @@ describe('BookingStore', () => {
 
     it('shares the six-ticket limit between standard tickets and seats', () => {
       booking.setStandingQty(5);
-      booking.toggleSeat(4, 1);
-      booking.toggleSeat(4, 2);
-      expect(booking.draft().seats.length).toBe(1);
+      booking.changeTableSeats(4, 1);
+      booking.changeTableSeats(4, 1);
+      expect(booking.seatedQty()).toBe(1);
       expect(toast.message()).toContain('Standard-Tickets und Sitzplätze zusammen');
       // With a seat in the cart, at most 5 standard tickets
       booking.changeQty(1);
@@ -78,12 +92,14 @@ describe('BookingStore', () => {
       expect(booking.maxStanding()).toBe(5);
     });
 
-    it('edits the cart from the summary: fewer standard tickets, single seats removed', () => {
+    it('edits the cart from the summary: fewer standard tickets, tables removed', () => {
       booking.setStandingQty(2);
-      booking.toggleSeat(4, 1);
-      booking.toggleSeat(4, 2);
-      booking.removeSeat({ hall: 0, table: 4, seat: 1 });
-      expect(booking.draft().seats).toEqual([{ hall: 0, table: 4, seat: 2 }]);
+      booking.changeTableSeats(4, 1);
+      booking.changeTableSeats(4, 1);
+      booking.setHall(1);
+      booking.changeTableSeats(2, 1);
+      booking.removeTable({ hall: 0, table: 4, qty: 2 });
+      expect(booking.draft().tables).toEqual([{ hall: 1, table: 2, qty: 1 }]);
       booking.setStandingQty(0);
       expect(booking.quantity()).toBe(1);
       expect(booking.total()).toBe(45);
@@ -91,11 +107,11 @@ describe('BookingStore', () => {
 
     it('holds only the seats on "Weiter" and orders both kinds in one request', async () => {
       booking.setStandingQty(2);
-      booking.toggleSeat(4, 5);
+      booking.changeTableSeats(4, 1);
       const going = booking.next();
       const hold = http.expectOne((r) => r.url.endsWith('/seats/hold'));
-      expect(hold.request.body.seats).toEqual([{ hall: 0, table: 4, seat: 5 }]);
-      hold.flush({ seats: [], holdExpiresAt: new Date(Date.now() + 600_000).toISOString() });
+      expect(hold.request.body.tables).toEqual([{ hall: 0, table: 4, qty: 1 }]);
+      hold.flush({ tables: [], holdExpiresAt: new Date(Date.now() + 600_000).toISOString() });
       await going;
       expect(booking.step()).toBe(2);
 
@@ -106,7 +122,7 @@ describe('BookingStore', () => {
       const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/orders'));
       expect(post.request.body).toMatchObject({
         standingQty: 2,
-        seats: [{ hall: 0, table: 4, seat: 5 }],
+        tables: [{ hall: 0, table: 4, qty: 1 }],
         printed: false,
       });
       expect(post.request.body.type).toBeUndefined();
@@ -173,10 +189,10 @@ describe('BookingStore', () => {
 
     // Only for standard tickets: seats alone get no discount
     booking.setStandingQty(0);
-    booking.toggleSeat(4, 1);
+    booking.changeTableSeats(4, 1);
     expect(booking.studentTicketActive()).toBe(false);
     expect(booking.total()).toBe(45);
-    booking.toggleSeat(4, 1);
+    booking.changeTableSeats(4, -1);
     booking.setStandingQty(3);
 
     booking.submitContact('Anna Schülerin', 'if220001@htl-leonding.ac.at', true);
@@ -186,7 +202,7 @@ describe('BookingStore', () => {
     expect(post.request.body).toMatchObject({
       mode: 'student',
       standingQty: 3,
-      seats: [],
+      tables: [],
       studentDiscount: true,
     });
     expect(post.request.headers.get('Authorization')).toBeNull(); // the interceptor is not part of this test setup
@@ -220,9 +236,9 @@ describe('BookingStore', () => {
     expect(booking.total()).toBe(2 * 35);
   });
 
-  it('returns to seat selection and drops taken seats on a 409 from the server', async () => {
-    booking.toggleSeat(4, 1);
-    booking.toggleSeat(4, 2);
+  it('returns to the plan and reduces a table that filled up on a 409 from the server', async () => {
+    booking.changeTableSeats(4, 1);
+    booking.changeTableSeats(4, 1);
     booking.chooseGuest();
     booking.submitContact('Sitzgast', 'sitz@example.invalid', true);
     booking.setPrinted(true);
@@ -234,40 +250,35 @@ describe('BookingStore', () => {
     expect(post.request.body).toMatchObject({
       standingQty: 0,
       printed: true,
-      seats: [
-        { hall: 0, table: 4, seat: 1 },
-        { hall: 0, table: 4, seat: 2 },
-      ],
+      tables: [{ hall: 0, table: 4, qty: 2 }],
     });
     post.flush(
-      { code: 'SEAT_TAKEN', message: 'x', seats: [{ hall: 0, table: 4, seat: 1 }] },
+      { code: 'SEAT_TAKEN', message: 'x', tables: [{ hall: 0, table: 4, qty: 1 }] },
       { status: 409, statusText: 'Conflict' },
     );
-
-    // Right away, before the plan has reloaded: back at the plan, seat dropped and shown as taken.
     await new Promise((resolve) => setTimeout(resolve));
-    expect(booking.step()).toBe(1);
-    expect(booking.draft().seats).toEqual([{ hall: 0, table: 4, seat: 2 }]);
-    expect(inventory.isOccupied({ hall: 0, table: 4, seat: 1 })).toBe(true);
-    expect(booking.conflict()).toBe(
-      'Oh, jemand war gerade eine Sekunde schneller! Festsaal · Tisch 4 · Platz 1 wurde soeben vergeben – bitte wähle einen anderen freien Platz aus.',
-    );
-
     const taken = inventoryFor(seedOrders());
-    taken.occupiedSeats.push({ hall: 0, table: 4, seat: 1 });
+    for (let seat = 1; seat <= 7; seat++) taken.occupiedSeats.push({ hall: 0, table: 4, seat });
     http.expectOne((r) => r.url.endsWith('/inventory')).flush(taken);
     await placing;
-    expect(booking.draft().seats).toEqual([{ hall: 0, table: 4, seat: 2 }]);
 
-    // Picking another seat clears the hint.
-    booking.toggleSeat(4, 3);
+    expect(booking.step()).toBe(1);
+    expect(booking.draft().tables).toEqual([{ hall: 0, table: 4, qty: 1 }]);
+    expect(booking.conflict()).toBe(
+      'Oh, jemand war gerade eine Sekunde schneller! An Festsaal · Tisch 4 ist nur noch 1 Platz frei – wir haben deine Auswahl angepasst, bitte prüfe sie.',
+    );
+
+    // Changing the selection clears the hint.
+    booking.changeTableSeats(4, -1);
     expect(booking.conflict()).toBeNull();
   });
 
-  it('names every lost seat and switches to their hall', async () => {
+  it('names every full table and switches to the hall of the first', async () => {
     booking.setHall(2);
-    booking.toggleSeat(3, 5);
-    booking.toggleSeat(3, 6);
+    booking.changeTableSeats(3, 1);
+    booking.changeTableSeats(3, 1);
+    booking.setHall(1);
+    booking.changeTableSeats(2, 1);
     booking.setHall(0);
     booking.chooseGuest();
     booking.submitContact('Sitzgast', 'sitz@example.invalid', true);
@@ -280,9 +291,9 @@ describe('BookingStore', () => {
         {
           code: 'SEAT_TAKEN',
           message: 'x',
-          seats: [
-            { hall: 2, table: 3, seat: 5 },
-            { hall: 2, table: 3, seat: 6 },
+          tables: [
+            { hall: 1, table: 2, qty: 0 },
+            { hall: 2, table: 3, qty: 0 },
           ],
         },
         { status: 409, statusText: 'Conflict' },
@@ -291,15 +302,15 @@ describe('BookingStore', () => {
     http.expectOne((r) => r.url.endsWith('/inventory')).flush(inventoryFor(seedOrders()));
     await placing;
 
-    expect(booking.draft().seats).toEqual([]);
+    expect(booking.draft().tables).toEqual([]);
     expect(booking.draft().hall).toBe(2);
     expect(booking.conflict()).toBe(
-      'Oh, jemand war gerade eine Sekunde schneller! Gartensaal · Tisch 3 · Platz 5 und Gartensaal · Tisch 3 · Platz 6 wurden soeben vergeben – bitte wähle andere freie Plätze aus.',
+      'Oh, jemand war gerade eine Sekunde schneller! An Gartensaal · Tisch 3 ist kein Platz mehr frei und an Spiegelsaal · Tisch 2 ist kein Platz mehr frei – wir haben deine Auswahl angepasst, bitte prüfe sie.',
     );
   });
 
   it('resends an identical booking with the same idempotency key, a changed one with a new key', async () => {
-    booking.toggleSeat(4, 3);
+    booking.changeTableSeats(4, 1);
     booking.chooseGuest();
     booking.submitContact('Retry', 'retry@example.invalid', true);
     booking.setPrinted(false);
@@ -371,8 +382,8 @@ describe('BookingStore', () => {
     const releaseUrl = (r: { url: string }) => r.url.endsWith('/seats/release');
 
     function chooseSeats(): void {
-      booking.toggleSeat(4, 3);
-      booking.toggleSeat(4, 4);
+      booking.changeTableSeats(4, 1);
+      booking.changeTableSeats(4, 1);
     }
 
     afterEach(() => vi.useRealTimers());
@@ -385,14 +396,11 @@ describe('BookingStore', () => {
       const req = http.expectOne(holdUrl);
       expect(req.request.body).toEqual({
         clientToken: sessionStorage.getItem('ball-client-token'),
-        seats: [
-          { hall: 0, table: 4, seat: 3 },
-          { hall: 0, table: 4, seat: 4 },
-        ],
+        tables: [{ hall: 0, table: 4, qty: 2 }],
       });
       expect(booking.busy()).toBe(true);
       const until = Date.now() + 10 * 60_000;
-      req.flush({ seats: req.request.body.seats, holdExpiresAt: new Date(until).toISOString() });
+      req.flush({ tables: req.request.body.tables, holdExpiresAt: new Date(until).toISOString() });
       await going;
 
       expect(booking.step()).toBe(2);
@@ -407,29 +415,28 @@ describe('BookingStore', () => {
       http.expectOne(releaseUrl).flush(null, { status: 204, statusText: 'No Content' });
       http.expectOne((r) => r.url.endsWith('/inventory')).flush(inventoryFor(seedOrders()));
       // The guest keeps the selection and can simply try "Weiter" again.
-      expect(booking.draft().seats.length).toBe(2);
+      expect(booking.seatedQty()).toBe(2);
     });
 
-    it('stays at the plan when someone else reserved a seat first, and reloads it', async () => {
+    it('stays at the plan when the table filled up first, and reloads it', async () => {
       chooseSeats();
       const going = booking.next();
       http
         .expectOne(holdUrl)
         .flush(
-          { code: 'SEAT_TAKEN', message: 'x', seats: [{ hall: 0, table: 4, seat: 4 }] },
+          { code: 'SEAT_TAKEN', message: 'x', tables: [{ hall: 0, table: 4, qty: 1 }] },
           { status: 409, statusText: 'Conflict' },
         );
       await new Promise((resolve) => setTimeout(resolve));
-      expect(booking.step()).toBe(1);
-      expect(booking.draft().seats).toEqual([{ hall: 0, table: 4, seat: 3 }]);
-      expect(inventory.isOccupied({ hall: 0, table: 4, seat: 4 })).toBe(true);
-      expect(booking.conflict()).toBe(
-        'Mindestens ein ausgewählter Platz wurde gerade von jemand anderem reserviert. Bitte wähle einen anderen freien Platz aus.',
-      );
       const taken = inventoryFor(seedOrders());
-      taken.occupiedSeats.push({ hall: 0, table: 4, seat: 4 });
+      for (let seat = 1; seat <= 7; seat++) taken.occupiedSeats.push({ hall: 0, table: 4, seat });
       http.expectOne((r) => r.url.endsWith('/inventory')).flush(taken);
       await going;
+      expect(booking.step()).toBe(1);
+      expect(booking.draft().tables).toEqual([{ hall: 0, table: 4, qty: 1 }]);
+      expect(booking.conflict()).toBe(
+        'Oh, jemand war gerade eine Sekunde schneller! An Festsaal · Tisch 4 ist nur noch 1 Platz frei – wir haben deine Auswahl angepasst, bitte prüfe sie.',
+      );
       expect(booking.holdUntil()).toBeNull();
     });
 
@@ -438,7 +445,7 @@ describe('BookingStore', () => {
       const going = booking.next();
       http
         .expectOne(holdUrl)
-        .flush({ seats: [], holdExpiresAt: new Date(Date.now() + 600_000).toISOString() });
+        .flush({ tables: [], holdExpiresAt: new Date(Date.now() + 600_000).toISOString() });
       await going;
       booking.back();
       expect(booking.step()).toBe(1);
@@ -453,7 +460,7 @@ describe('BookingStore', () => {
       const going = booking.next();
       http
         .expectOne(holdUrl)
-        .flush({ seats: [], holdExpiresAt: new Date(Date.now() + 600_000).toISOString() });
+        .flush({ tables: [], holdExpiresAt: new Date(Date.now() + 600_000).toISOString() });
       await going;
       booking.chooseGuest();
       booking.submitContact('Sitzgast', 'sitz@example.invalid', true);

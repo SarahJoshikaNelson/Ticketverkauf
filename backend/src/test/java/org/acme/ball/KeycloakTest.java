@@ -52,7 +52,7 @@ class KeycloakTest {
 
     private static Map<String, Object> standing(int qty, String mode, boolean discount) {
         Map<String, Object> body = new HashMap<>(Map.of("name", "Schüler Test", "email", "anders@example.invalid",
-            "mode", mode, "type", "standing", "qty", qty, "seats", List.of(), "consent", true, "printed", false));
+            "mode", mode, "type", "standing", "qty", qty, "tables", List.of(), "consent", true, "printed", false));
         body.put("studentDiscount", discount);
         return body;
     }
@@ -176,7 +176,7 @@ class KeycloakTest {
         order(null, standing(1, "student", false)).statusCode(401).body("code", equalTo("LOGIN_REQUIRED"));
         Map<String, Object> seated = new HashMap<>(standing(1, "student", true));
         seated.put("type", "seated");
-        seated.put("seats", List.of(Map.of("hall", 0, "table", 1, "seat", 1)));
+        seated.put("tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1)));
         order(AdminAuth.token("if220003"), seated).statusCode(400).body("code", equalTo("DISCOUNT_NOT_AVAILABLE"));
         // Guests pay the regular price
         order(null, standing(2, "guest", false)).statusCode(201).body("amount", euros(50));
@@ -188,13 +188,13 @@ class KeycloakTest {
         mixed.remove("type");
         mixed.remove("qty");
         mixed.put("standingQty", 2);
-        mixed.put("seats", List.of(Map.of("hall", 0, "table", 2, "seat", 1)));
+        mixed.put("tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1)));
         // 1 × 23 (student) + 1 × 25 + 1 × 45
         order(AdminAuth.token("if220004"), mixed).statusCode(201).body("amount", euros(93))
             .body("studentTickets", equalTo(1)).body("standingQty", equalTo(2)).body("seatedQty", equalTo(1));
         // Seats only: no standard ticket to discount
         mixed.put("standingQty", 0);
-        mixed.put("seats", List.of(Map.of("hall", 0, "table", 2, "seat", 2)));
+        mixed.put("tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1)));
         order(AdminAuth.token("if220005"), mixed).statusCode(400).body("code", equalTo("DISCOUNT_NOT_AVAILABLE"));
     }
 

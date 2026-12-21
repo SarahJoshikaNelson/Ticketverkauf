@@ -16,9 +16,8 @@ public class BallTableRepository implements PanacheRepository<BallTable> {
             .getResultList();
     }
 
-    public int maxTableNumber() {
-        return getEntityManager()
-            .createQuery("select coalesce(max(t.tableNumber), 0) from BallTable t", Integer.class)
-            .getSingleResult();
+    /** All tables, ordered by hall and table number. */
+    public List<BallTable> layout() {
+        return list("order by hallIndex, tableNumber");
     }
 }

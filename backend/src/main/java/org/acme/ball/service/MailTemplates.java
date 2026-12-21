@@ -10,11 +10,12 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.PaymentDto;
-import org.acme.ball.entity.Seat;
 import org.acme.ball.entity.Ticket;
 import org.acme.ball.entity.TicketOrder;
 import org.acme.ball.entity.TicketType;
@@ -313,12 +314,19 @@ public class MailTemplates {
             + "Reservierung danach automatisch.";
     }
 
+    /** The order's seats as one line per table: {@code Bildersaal · Tisch 4 · 2 Plätze}. */
+    private static List<String> seatsPerTable(TicketOrder order) {
+        Map<String, Integer> perTable = new LinkedHashMap<>();
+        order.seats.forEach(s -> perTable.merge(TicketService.label(s), 1, Integer::sum));
+        return perTable.entrySet().stream()
+            .map(e -> e.getKey() + " · " + e.getValue() + (e.getValue() == 1 ? " Platz" : " Plätze"))
+            .toList();
+    }
+
     /** Compact line items with seat chips and a total row; amounts right-aligned. */
     private String positions(TicketOrder order) {
         StringBuilder chips = new StringBuilder();
-        for (Seat s : order.seats) {
-            chips.append(chip(esc(TicketService.label(s))));
-        }
+        seatsPerTable(order).forEach(line -> chips.append(chip(esc(line))));
         List<String> rows = new ArrayList<>();
         int regular = order.standingQty - order.studentTickets;
         if (order.studentTickets > 0) {
@@ -362,7 +370,7 @@ public class MailTemplates {
         if (order.seatedQty > 0) {
             t.append(line(order.seatedQty + " × " + SEATED_NAME + " à " + money(order.seatedUnitPrice),
                 money(order.seatedUnitPrice.multiply(BigDecimal.valueOf(order.seatedQty)))));
-            order.seats.forEach(s -> t.append("    ").append(TicketService.label(s)).append("\n"));
+            seatsPerTable(order).forEach(line -> t.append("    ").append(line).append("\n"));
         }
         if (order.printed) {
             t.append(line("Gedruckte Ballkarten (" + order.qty + " × " + money(config.printedTicketFee()) + ")",

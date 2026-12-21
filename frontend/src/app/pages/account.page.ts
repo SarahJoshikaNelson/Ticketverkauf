@@ -121,11 +121,11 @@ import { StatusBadgeComponent } from './status-badge.component';
                 }
                 @if (o.seats.length) {
                   <p class="muted">
-                    @for (s of o.seats; track $index) {
+                    @for (label of inventory.seatLabels(o.seats); track $index) {
                       @if (!$first) {
                         <br />
                       }
-                      {{ inventory.seatLabel(s) }}
+                      {{ label }}
                     }
                   </p>
                 }

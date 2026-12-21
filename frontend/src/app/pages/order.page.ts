@@ -1,7 +1,7 @@
 import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { ApiService } from '../core/api.service';
 import { ConfigStore } from '../core/config.store';
-import { dateOnly, money, seatGroups, typeLabel } from '../core/format';
+import { dateOnly, money, seatsByTable, tableGroups, typeLabel } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { Order } from '../core/models';
 import { ToastService } from '../core/toast.service';
@@ -83,10 +83,10 @@ export interface OrderResult {
             @if (o.seatedQty > 0) {
               <div class="cart-group">
                 <div class="cart-row cart-head"><span class="cart-label">{{ typeLabel('seated') }}</span><span class="cart-count">{{ o.seatedQty }} ×</span></div>
-                @for (g of seatGroups(o.seats, inventory.halls()); track g.hall) {
+                @for (g of tableGroups(seatsByTable(o.seats), inventory.halls()); track g.hall) {
                   <span class="cart-sub">{{ g.hall }}</span>
-                  @for (s of g.seats; track $index) {
-                    <div class="cart-row"><span class="cart-label">Tisch {{ s.table }} · Platz {{ s.seat }}</span><span class="cart-price">{{ money(o.seatedUnitPrice!) }}</span></div>
+                  @for (t of g.tables; track t.table) {
+                    <div class="cart-row"><span class="cart-label">Tisch {{ t.table }} · {{ t.qty }} {{ t.qty === 1 ? 'Platz' : 'Plätze' }}</span><span class="cart-price">{{ money(o.seatedUnitPrice! * t.qty) }}</span></div>
                   }
                 }
               </div>
@@ -130,7 +130,8 @@ export class OrderPage {
   });
   readonly money = money;
   readonly typeLabel = typeLabel;
-  readonly seatGroups = seatGroups;
+  readonly seatsByTable = seatsByTable;
+  readonly tableGroups = tableGroups;
   readonly dateOnly = dateOnly;
   readonly config = inject(ConfigStore);
 

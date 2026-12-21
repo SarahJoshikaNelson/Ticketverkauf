@@ -3,11 +3,18 @@ export type OrderStatus = 'email' | 'payment' | 'paid' | 'cancelled';
 export type BookingMode = 'guest' | 'student';
 export type PaymentMethod = 'transfer' | 'cash';
 
-/** `hall` is 0-based, `table` and `seat` are 1-based. */
+/** A seat assigned by the server. `hall` is 0-based, `table` is the venue's table number. */
 export interface Seat {
   hall: number;
   table: number;
   seat: number;
+}
+
+/** A number of seats at one table. Guests choose tables and counts; the server assigns the seats. */
+export interface TableSeats {
+  hall: number;
+  table: number;
+  qty: number;
 }
 
 export interface Order {
@@ -142,13 +149,31 @@ export interface Payment {
   epcQrPayload: string;
 }
 
+/**
+ * A table in a hall plan. `x`/`y` is its centre in seat widths, `rotation` is clockwise in degrees,
+ * `top`…`left` are the seats per side, numbered clockwise from the top-left. Tables that are not
+ * `sellable` (e.g. the teachers' table) cannot be booked.
+ */
+export interface TableLayout {
+  hall: number;
+  number: number;
+  label: string | null;
+  sellable: boolean;
+  x: number;
+  y: number;
+  rotation: number;
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface Inventory {
   halls: string[];
   /** Regular prices plus `standingStudent`: one standard ticket per HTL account. */
   prices: Record<TicketType, number> & { standingStudent: number };
   standingCapacity: number;
-  tablesPerHall: number;
-  seatsPerTable: number;
+  tables: TableLayout[];
   maxPerOrder: number;
   /** Tickets held by all non-cancelled standing orders, verified or not. */
   standingReserved: number;
@@ -171,8 +196,8 @@ export interface User {
 export interface Draft {
   /** Standard tickets (0 when only seats are wanted). */
   standingQty: number;
-  /** Chosen seats, one seat ticket each (possibly in several halls). */
-  seats: Seat[];
+  /** Chosen seats as a count per table (possibly in several halls); the server assigns them. */
+  tables: TableSeats[];
   hall: number;
   mode: BookingMode;
   name: string;
@@ -188,9 +213,9 @@ export interface CreateOrderRequest {
   name: string;
   email: string;
   mode: BookingMode;
-  /** Standard tickets; together with `seats` at least 1 and at most `maxPerOrder` tickets. */
+  /** Standard tickets; together with the seats in `tables` at least 1 and at most `maxPerOrder` tickets. */
   standingQty: number;
-  seats: Seat[];
+  tables: TableSeats[];
   consent: boolean;
   printed: boolean;
   /** Browser session holding the seats (`POST seats/hold`); its hold becomes the reservation. */

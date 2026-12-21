@@ -91,7 +91,8 @@ public class TicketService {
             t.seat == null ? null : label(t.seat), t.printedTicket);
     }
 
+    /** Hall and table of a seat; seats are assigned by the server, so the seat number is not shown. */
     public static String label(Seat seat) {
-        return "%s · Tisch %d · Platz %d".formatted(seat.table.hallName, seat.table.tableNumber, seat.seatNumber);
+        return "%s · Tisch %d".formatted(seat.table.hallName, seat.table.tableNumber);
     }
 }

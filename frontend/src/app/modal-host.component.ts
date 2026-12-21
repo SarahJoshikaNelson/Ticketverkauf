@@ -281,11 +281,11 @@ const RESEND_COOLDOWN_SECONDS = 60;
                   @if (o.seats.length) {
                     <dt>Plätze</dt>
                     <dd>
-                      @for (s of o.seats; track $index) {
+                      @for (label of inventory.seatLabels(o.seats); track $index) {
                         @if (!$first) {
                           <br />
                         }
-                        {{ inventory.seatLabel(s) }}
+                        {{ label }}
                       }
                     </dd>
                   }

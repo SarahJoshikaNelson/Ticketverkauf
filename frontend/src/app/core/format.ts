@@ -1,4 +1,4 @@
-import { Order, OrderStatus, PaymentMethod, Seat, TicketType } from './models';
+import { Order, OrderStatus, PaymentMethod, Seat, TableSeats, TicketType } from './models';
 
 const euro = new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' });
 const dayMonth = new Intl.DateTimeFormat('de-AT', { day: '2-digit', month: '2-digit' });
@@ -66,17 +66,32 @@ export const paymentMethodText: Record<PaymentMethod, string> = {
 export const shortDate = (isoDay: string): string =>
   dayMonth.format(new Date(isoDay + 'T12:00:00'));
 
-export const seatLabel = (seat: Seat, halls: string[]): string =>
-  `${halls[seat.hall]} · Tisch ${seat.table} · Platz ${seat.seat}`;
+export const tableKey = (t: { hall: number; table: number }): string => `${t.hall}-${t.table}`;
 
-/** Seats grouped by hall (in hall order, seats in the order they were chosen). */
-export function seatGroups(seats: Seat[], halls: string[]): { hall: string; seats: Seat[] }[] {
-  return [...new Set(seats.map((s) => s.hall))]
-    .sort((a, b) => a - b)
-    .map((hall) => ({ hall: halls[hall] ?? '', seats: seats.filter((s) => s.hall === hall) }));
+/** `Bildersaal · Tisch 4 · 2 Plätze` */
+export const tableSeatsLabel = (t: TableSeats, halls: string[]): string =>
+  `${halls[t.hall]} · Tisch ${t.table} · ${t.qty} ${t.qty === 1 ? 'Platz' : 'Plätze'}`;
+
+/** Assigned seats counted per table, in the order the tables first appear. */
+export function seatsByTable(seats: Seat[]): TableSeats[] {
+  const byTable = new Map<string, TableSeats>();
+  for (const s of seats) {
+    const key = tableKey(s);
+    const t = byTable.get(key) ?? { hall: s.hall, table: s.table, qty: 0 };
+    byTable.set(key, { ...t, qty: t.qty + 1 });
+  }
+  return [...byTable.values()];
 }
 
-export const seatKey = (s: Seat): string => `${s.hall}-${s.table}-${s.seat}`;
+/** Tables grouped by hall (in hall order, tables in the order they were chosen). */
+export function tableGroups(
+  tables: TableSeats[],
+  halls: string[],
+): { hall: string; tables: TableSeats[] }[] {
+  return [...new Set(tables.map((t) => t.hall))]
+    .sort((a, b) => a - b)
+    .map((hall) => ({ hall: halls[hall] ?? '', tables: tables.filter((t) => t.hall === hall) }));
+}
 
 export const typeLabel = (type: TicketType): string =>
   type === 'seated' ? 'Sitzplatz-Ticket' : 'Standard-Ticket';
@@ -221,7 +236,9 @@ export function ordersCsv(orders: Order[], halls: string[]): string {
       o.printFee.toFixed(2).replace('.', ','),
       o.amount.toFixed(2).replace('.', ','),
       statusText[o.status],
-      o.seats.map((s) => seatLabel(s, halls)).join(' | '),
+      seatsByTable(o.seats)
+        .map((t) => tableSeatsLabel(t, halls))
+        .join(' | '),
       o.created,
       o.paidAt ?? '',
       o.paymentMethod ? paymentMethodText[o.paymentMethod] : '',
