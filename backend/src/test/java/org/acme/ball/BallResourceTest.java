@@ -93,23 +93,6 @@ class BallResourceTest {
         return given().get("/api/inventory").<List<?>>path("occupiedSeats").size();
     }
 
-    private static final Pattern LOGIN_LINK = Pattern.compile("#login/([0-9a-f-]{36})");
-
-    /** The login link's token from the last login mail sent to {@code email}. */
-    private String loginToken(String email) throws InterruptedException {
-        List<Mail> mails = mailsTo(email, 1);
-        Matcher m = LOGIN_LINK.matcher(mails.getLast().getHtml());
-        assertTrue(m.find(), "login link in mail");
-        return m.group(1);
-    }
-
-    private ValidatableResponse login(String email) throws InterruptedException {
-        mailbox.clear();
-        given().contentType(ContentType.JSON).body(Map.of("name", "Test Person", "email", email))
-            .post("/api/login-requests").then().statusCode(204);
-        return given().post("/api/login-requests/" + loginToken(email) + "/confirm").then().statusCode(200);
-    }
-
     /** Places and confirms an order, so it waits for payment. */
     private static String confirmed(Map<String, Object> body) {
         String id = order(body).statusCode(201).extract().path("id");
@@ -131,7 +114,8 @@ class BallResourceTest {
             .body("tables[0].sellable", equalTo(false))
             .body("tables[0].right", equalTo(15))
             .body("maxPerOrder", equalTo(6))
-            .body("prices.standing", euros(35))
+            .body("prices.standing", euros(25))
+            .body("prices.standingStudent", euros(23))
             .body("prices.seated", euros(45));
     }
 
@@ -139,7 +123,7 @@ class BallResourceTest {
     void guestOrderSendsPaymentMailOnlyAfterVerification() throws InterruptedException {
         String email = "test@example.invalid";
         String id = order(standing(2, email)).statusCode(201)
-            .body("status", equalTo("email")).body("amount", euros(70)).body("payment", nullValue())
+            .body("status", equalTo("email")).body("amount", euros(50)).body("payment", nullValue())
             .extract().path("id");
         assertEquals(1, mailsTo(email, 1).size());
 
@@ -277,13 +261,13 @@ class BallResourceTest {
         Map<String, Object> body = new java.util.HashMap<>(standing(2, email));
         body.put("printed", true);
         String id = order(body).statusCode(201)
-            .body("printed", equalTo(true)).body("printFee", euros(3)).body("amount", euros(73))
+            .body("printed", equalTo(true)).body("printFee", euros(3)).body("amount", euros(53))
             .extract().path("id");
         assertTrue(mailsTo(email, 1).getFirst().getHtml().contains("Gedruckte Ballkarten"));
 
         given().post("/api/orders/" + id + "/verify").then().statusCode(200)
-            .body("payment.amount", euros(73))
-            .body("payment.epcQrPayload", org.hamcrest.Matchers.containsString("\nEUR73.00\n"));
+            .body("payment.amount", euros(53))
+            .body("payment.epcQrPayload", org.hamcrest.Matchers.containsString("\nEUR53.00\n"));
         String invoice = mailsTo(email, 2).get(1).getHtml();
         assertTrue(invoice.contains("inkl. gedruckter Ballkarten"));
         assertTrue(invoice.contains("bar bei unserem Ticketverkauf"));
@@ -300,7 +284,7 @@ class BallResourceTest {
     void digitalOnlyOrdersHaveNoSurchargeAndDefaultToTransfer() {
         String id = confirmed(standing(2, "digital@example.invalid"));
         given().get("/api/orders/" + id).then().body("printed", equalTo(false)).body("printFee", euros(0))
-            .body("amount", euros(70)).body("paidAt", nullValue());
+            .body("amount", euros(50)).body("paidAt", nullValue());
         given().post("/api/admin/orders/" + id + "/payment").then().body("paymentMethod", equalTo("transfer"));
     }
 
@@ -317,6 +301,100 @@ class BallResourceTest {
         var source = new com.google.zxing.RGBLuminanceSource(img.getWidth(), img.getHeight(), pixels);
         var bitmap = new com.google.zxing.BinaryBitmap(new com.google.zxing.common.HybridBinarizer(source));
         return new com.google.zxing.qrcode.QRCodeReader().decode(bitmap).getText();
+    }
+
+    private static Map<String, Object> mixed(int standingQty, List<Map<String, Integer>> tables, String email) {
+        return Map.of("name", "Mischgast", "email", email, "mode", "guest", "standingQty", standingQty,
+            "tables", tables, "consent", true);
+    }
+
+    @Test
+    void oneOrderCombinesStandardTicketsAndSeats() throws InterruptedException {
+        String email = "misch@example.invalid";
+        String id = order(mixed(2, List.of(table(2, 200, 2)), email)).statusCode(201)
+            .body("qty", equalTo(4)).body("standingQty", equalTo(2)).body("seatedQty", equalTo(2))
+            .body("standingUnitPrice", euros(25)).body("seatedUnitPrice", euros(45))
+            .body("amount", euros(140)).body("seats.table", contains(200, 200)).body("seats.seat", contains(1, 2))
+            .extract().path("id");
+        assertEquals(2, standingReserved());
+        assertEquals(2, occupiedSeats());
+
+        String verification = mailsTo(email, 1).getFirst().getText();
+        assertTrue(verification.contains("2 × Standard-Ticket à 25,00"), verification);
+        assertTrue(verification.contains("2 × Sitzplatz-Ticket à 45,00"), verification);
+        assertTrue(verification.contains("Festsaalgalerie · Tisch 200 · 2 Plätze"), verification);
+
+        given().post("/api/orders/" + id + "/verify").then().statusCode(200).body("payment.amount", euros(140));
+        given().post("/api/admin/orders/" + id + "/payment?method=transfer").then().statusCode(200)
+            .body("tickets", hasSize(4))
+            .body("tickets.category", equalTo(List.of("seated", "seated", "standing", "standing")))
+            .body("tickets[0].seat.table", equalTo(200))
+            .body("tickets[2].seat", nullValue());
+        String tickets = mailsTo(email, 3).getLast().getText();
+        assertTrue(tickets.contains("2 × Standard-Ticket + 2 × Sitzplatz-Ticket"), tickets);
+
+        given().post("/api/admin/orders/" + id + "/cancel").then().statusCode(200);
+        assertEquals(0, standingReserved());
+        assertEquals(0, occupiedSeats());
+    }
+
+    @Test
+    void adminStatsSplitPaidPendingAndUnconfirmedRevenueExactly() {
+        // Paid: 2 standard tickets + printed cards (2 × 25 + 2 × 1.50 = 53)
+        Map<String, Object> printed = new java.util.HashMap<>(standing(2, "bezahlt@example.invalid"));
+        printed.put("printed", true);
+        String paid = confirmed(printed);
+        given().post("/api/admin/orders/" + paid + "/payment?method=cash").then().statusCode(200);
+        // Awaiting payment: 1 standard + 1 seat (25 + 45 = 70)
+        confirmed(mixed(1, List.of(table(1, 150, 1)), "offen@example.invalid"));
+        // E-mail not confirmed yet: 1 seat (45)
+        order(seated(List.of(table(1, 150, 1)), "unbestaetigt@example.invalid")).statusCode(201);
+        // Cancelled: counts nowhere
+        String cancelled = order(standing(3, "storno@example.invalid")).statusCode(201).extract().path("id");
+        given().post("/api/admin/orders/" + cancelled + "/cancel").then().statusCode(200);
+
+        given().get("/api/admin/stats").then().statusCode(200)
+            .body("paidRevenue", euros(53)).body("pendingRevenue", euros(70))
+            .body("expectedRevenue", euros(123)).body("unconfirmedRevenue", euros(45))
+            .body("ordersPaid", equalTo(1)).body("ordersAwaitingPayment", equalTo(1))
+            .body("ordersUnconfirmed", equalTo(1)).body("ordersCancelled", equalTo(1))
+            .body("categories.type", equalTo(List.of("standing", "seated")))
+            .body("categories[0].name", equalTo("Standard-Ticket"))
+            .body("categories[0].unitPrice", euros(25))
+            .body("categories[0].capacity", equalTo(1104))
+            .body("categories[0].paid", equalTo(2)).body("categories[0].awaitingPayment", equalTo(1))
+            .body("categories[0].unconfirmed", equalTo(0)).body("categories[0].free", equalTo(1101))
+            .body("categories[0].paidRevenue", euros(50)).body("categories[0].pendingRevenue", euros(25))
+            .body("categories[1].capacity", equalTo(802))
+            .body("categories[1].paid", equalTo(0)).body("categories[1].awaitingPayment", equalTo(1))
+            .body("categories[1].unconfirmed", equalTo(1)).body("categories[1].free", equalTo(800))
+            .body("categories[1].paidRevenue", euros(0)).body("categories[1].pendingRevenue", euros(45))
+            .body("printed.fee", euros(1.5)).body("printed.tickets", equalTo(2))
+            .body("printed.paidTickets", equalTo(2)).body("printed.paidRevenue", euros(3))
+            .body("printed.pendingRevenue", euros(0));
+
+        // Admins only
+        RestAssured.requestSpecification = null;
+        given().get("/api/admin/stats").then().statusCode(401);
+    }
+
+    @Test
+    void mixedOrdersNeedAtLeastOneTicketAndRespectTheLimit() {
+        order(mixed(0, List.of(), "leer@example.invalid")).statusCode(400).body("code", equalTo("INVALID_QUANTITY"));
+        // 6 tickets per order in total, whatever the mix
+        order(mixed(5, List.of(table(0, 2, 2)), "viel@example.invalid")).statusCode(400)
+            .body("code", equalTo("INVALID_QUANTITY"));
+        order(mixed(-1, List.of(table(0, 2, 1)), "minus@example.invalid")).statusCode(400);
+        // Only seats, or only standard tickets, in the new form
+        // Table 5 in the Bildersaal has 4 seats: this takes all of them.
+        order(mixed(0, List.of(table(0, 5, 4)), "nur-sitz@example.invalid")).statusCode(201)
+            .body("standingQty", equalTo(0)).body("seatedQty", equalTo(4)).body("amount", euros(180));
+        order(mixed(3, List.of(), "nur-standard@example.invalid")).statusCode(201)
+            .body("seatedQty", equalTo(0)).body("amount", euros(75));
+        // A full table rejects the whole mixed order: no standard tickets are booked either
+        order(mixed(2, List.of(table(0, 5, 1)), "zu-spaet@example.invalid")).statusCode(409)
+            .body("code", equalTo("SEAT_TAKEN"));
+        assertEquals(3, standingReserved());
     }
 
     @Test
@@ -373,40 +451,8 @@ class BallResourceTest {
         given().post("/api/admin/orders/" + verified + "/payment").then().statusCode(200).body("status", equalTo("paid"));
         given().post("/api/admin/orders/" + verified + "/payment").then().statusCode(200).body("status", equalTo("paid"));
         given().get("/api/admin/orders").then()
-            .body("findAll { it.status == 'paid' }.amount.sum()", euros(70))
-            .body("findAll { it.status == 'email' }.amount.sum()", euros(35));
-    }
-
-    @Test
-    void studentOrderRequiresConfirmedLogin() throws InterruptedException {
-        String email = "test@students.htl-leonding.ac.at";
-        Map<String, Object> student = Map.of("name", "Schüler", "email", email,
-            "mode", "student", "type", "standing", "qty", 1, "tables", List.of(), "consent", true);
-        order(student).statusCode(403).body("code", equalTo("LOGIN_REQUIRED"));
-
-        given().contentType(ContentType.JSON).body(Map.of("name", "Schüler", "email", "test@example.invalid"))
-            .post("/api/login-requests").then().statusCode(400);
-        given().contentType(ContentType.JSON).body(Map.of("name", "Schüler", "email", email))
-            .post("/api/login-requests").then().statusCode(204);
-        Mail loginMail = mailsTo(email, 1).getFirst();
-        assertEquals("Dein Anmeldelink – Maturaball HTL Leonding", loginMail.getSubject());
-        String token = loginToken(email);
-
-        given().post("/api/login-requests/" + token + "/confirm").then().statusCode(200).body("email", equalTo(email));
-        given().post("/api/login-requests/" + token + "/confirm").then().statusCode(409);
-
-        order(student).statusCode(201).body("mode", equalTo("student"));
-    }
-
-    @Test
-    void loginClassifiesSchoolAddresses() throws InterruptedException {
-        login("if220123@htl-leonding.ac.at").body("role", equalTo("student")).body("isGraduatingClass", equalTo(true));
-        login("hb230456@htl-leonding.ac.at").body("role", equalTo("student")).body("isGraduatingClass", equalTo(false));
-        login("max.mustermann@htl-leonding.ac.at").body("role", equalTo("teacher"))
-            .body("isGraduatingClass", equalTo(false));
-        login("test@students.htl-leonding.ac.at").body("role", equalTo("guest"));
-        login("ballkomitee@htl-leonding.ac.at").body("role", equalTo("admin"));
-        given().post("/api/login-requests/not-a-uuid/confirm").then().statusCode(404);
+            .body("findAll { it.status == 'paid' }.amount.sum()", euros(50))
+            .body("findAll { it.status == 'email' }.amount.sum()", euros(25));
     }
 
     @Test
@@ -448,9 +494,11 @@ class BallResourceTest {
     void unknownOrdersAreNotFound() {
         given().get("/api/orders/BALL-UNKNOWN").then().statusCode(404);
         given().post("/api/orders/BALL-UNKNOWN/verify").then().statusCode(404);
-        String id = order(standing(1, "mine@example.invalid")).extract().path("id");
-        given().queryParam("id", id).queryParam("id", "BALL-UNKNOWN").get("/api/orders").then()
-            .body("id", equalTo(List.of(id)));
+        var created = order(standing(1, "mine@example.invalid")).extract();
+        String id = created.path("id");
+        RestAssured.requestSpecification = null; // without the admin token
+        given().get("/api/orders/" + id).then().statusCode(404);
+        given().queryParam("t", (String) created.path("accessToken")).get("/api/orders/" + id).then().statusCode(200);
     }
 
     @Test

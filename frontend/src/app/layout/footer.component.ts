@@ -1,4 +1,5 @@
 import { Component, inject } from '@angular/core';
+import { AuthService } from '../core/auth.service';
 import { ConfigStore } from '../core/config.store';
 import { ModalService } from '../core/modal.service';
 import { BrandComponent } from './brand.component';
@@ -20,7 +21,7 @@ import { BrandComponent } from './brand.component';
             <h2>Ball &amp; Tickets</h2>
             <ul class="footer-list">
               <li><a href="#tickets">Tickets &amp; Sitzplätze</a></li>
-              <li><a href="#account">Meine Tickets</a></li>
+              <li><a href="#meine-tickets">Meine Tickets</a></li>
               <li><a href="#gallery">Rückblick</a></li>
             </ul>
           </nav>
@@ -36,7 +37,9 @@ import { BrandComponent } from './brand.component';
         </div>
         <div class="footer-bottom">
           <span>© {{ year }} · HTL Leonding Maturaball · Mit Vorfreude gestaltet.</span>
-          <a class="footer-admin" href="#admin">Admin-Bereich</a>
+          @if (auth.isAdmin()) {
+            <a class="footer-admin" href="#admin">Admin-Bereich</a>
+          }
         </div>
       </div>
     </footer>
@@ -45,5 +48,6 @@ import { BrandComponent } from './brand.component';
 export class FooterComponent {
   readonly modal = inject(ModalService);
   readonly config = inject(ConfigStore);
+  readonly auth = inject(AuthService);
   readonly year = new Date().getFullYear();
 }

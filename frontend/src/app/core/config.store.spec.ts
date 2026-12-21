@@ -18,6 +18,8 @@ describe('ConfigStore', () => {
     presaleStatus: 'ACTIVE',
     supportEmail: 'hilfe@example.invalid',
     paymentDeadlineDays: 7,
+    keycloakIssuer: 'https://auth-dev.htl-leonding.ac.at/realms/htl-leonding',
+    keycloakClientId: 'maturaball-ticketverwaltung-frontend',
   };
 
   beforeEach(() => {
@@ -82,7 +84,6 @@ describe('ConfigStore', () => {
     await load({ ...base, presaleStart: '2099-01-10T18:00:00+01:00' });
     const booking = TestBed.inject(BookingStore);
     TestBed.inject(InventoryStore).data.set(inventoryFor(seedOrders()));
-    booking.setType('seated');
     booking.changeTableSeats(4, 1);
     await booking.next();
     http.expectNone((r) => r.url.endsWith('/seats/hold'));

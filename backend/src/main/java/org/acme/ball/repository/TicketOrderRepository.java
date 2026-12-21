@@ -4,7 +4,6 @@ import io.quarkus.hibernate.orm.panache.PanacheRepository;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.acme.ball.entity.OrderStatus;
@@ -31,12 +30,12 @@ public class TicketOrderRepository implements PanacheRepository<TicketOrder> {
         return count("code", code) > 0;
     }
 
-    /** Tickets held by all non-cancelled orders of a category, verified or not. */
+    /** Tickets of one kind held by all non-cancelled orders, verified or not (mixed orders count in both). */
     public int activeQuantity(TicketType type) {
-        return getEntityManager().createQuery("""
-                select coalesce(sum(o.qty), 0) from TicketOrder o
-                where o.category.type = :type and o.status <> :cancelled""", Long.class)
-            .setParameter("type", type)
+        String column = type == TicketType.STANDING ? "standingQty" : "seatedQty";
+        return getEntityManager().createQuery(
+                "select coalesce(sum(o." + column + "), 0) from TicketOrder o where o.status <> :cancelled",
+                Long.class)
             .setParameter("cancelled", OrderStatus.CANCELLED)
             .getSingleResult().intValue();
     }
@@ -44,10 +43,16 @@ public class TicketOrderRepository implements PanacheRepository<TicketOrder> {
     /** Every order (sample bookings included) with its seats, oldest first. */
     public List<TicketOrder> findAllWithSeats() {
         return getEntityManager().createQuery("""
-                select distinct o from TicketOrder o join fetch o.category
+                select distinct o from TicketOrder o
                 left join fetch o.seats s left join fetch s.table
                 order by o.id""", TicketOrder.class)
             .getResultList();
+    }
+
+    /** Whether the Keycloak account already has an active (not cancelled) order with the student ticket. */
+    public boolean hasActiveStudentDiscount(String keycloakSubject) {
+        return count("keycloakSubject = ?1 and studentTickets > 0 and status <> ?2", keycloakSubject,
+            OrderStatus.CANCELLED) > 0;
     }
 
     /** Booking numbers of unpaid, not cancelled orders placed before the given time, oldest first. */
@@ -60,11 +65,14 @@ public class TicketOrderRepository implements PanacheRepository<TicketOrder> {
             .getResultList();
     }
 
-    /** The given orders, oldest first. */
-    public List<TicketOrder> findPublicByCodes(Collection<String> codes) {
-        if (codes.isEmpty()) {
-            return List.of();
-        }
-        return list("code in ?1 order by id", codes);
+    /** All orders of an e-mail address (case-insensitive), newest first. */
+    public List<TicketOrder> findByEmail(String email) {
+        return list("lower(email) = ?1 order by id desc", email.toLowerCase(java.util.Locale.ROOT));
     }
+
+    /** Orders placed with a Keycloak account, newest first. */
+    public List<TicketOrder> findByKeycloakSubject(String subject) {
+        return list("keycloakSubject = ?1 order by id desc", subject);
+    }
+
 }

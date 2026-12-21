@@ -10,7 +10,7 @@ public class ApiException extends RuntimeException {
     public final String code;
     /** Tables with too few free seats on a {@code SEAT_TAKEN} conflict, else {@code null}. */
     public final List<TableSeatsDto> tables;
-    /** Seconds for a {@code Retry-After} header (429 responses), else {@code null}. */
+    /** Seconds for a {@code Retry-After} header, else {@code null}. */
     public Long retryAfterSeconds;
 
     public ApiException(int status, String code, String message) {
@@ -36,11 +36,6 @@ public class ApiException extends RuntimeException {
         return new ApiException(401, code, message);
     }
 
-    public static ApiException tooManyRequests(String message, long retryAfterSeconds) {
-        ApiException e = new ApiException(429, "TOO_MANY_ATTEMPTS", message);
-        e.retryAfterSeconds = retryAfterSeconds;
-        return e;
-    }
 
     public static ApiException conflict(String code, String message) {
         return new ApiException(409, code, message);

@@ -1,5 +1,6 @@
 package org.acme.ball.api;
 
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -10,7 +11,11 @@ import org.acme.ball.dto.OrderDto;
 import org.acme.ball.entity.PaymentMethod;
 import org.acme.ball.service.OrderService;
 
-/** Finance team endpoints. Require an admin token (see {@link AdminAuthFilter}). */
+/**
+ * Finance team endpoints. Only for accounts whose Keycloak e-mail is listed in {@code ADMIN_USERS};
+ * additionally guarded for all of {@code /api/admin/*} in application.properties.
+ */
+@RolesAllowed(AdminUsersAugmentor.ROLE)
 @Path("/api/admin/orders")
 public class AdminResource {
 

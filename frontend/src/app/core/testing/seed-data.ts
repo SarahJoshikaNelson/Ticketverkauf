@@ -11,12 +11,15 @@ export function seedOrders(): Order[] {
       id: `DEMO-${String(i + 1).padStart(3, '0')}`,
       name,
       email: `beispiel${i + 1}@example.invalid`,
-      type,
       qty,
+      standingQty: type === 'standing' ? qty : 0,
+      seatedQty: type === 'seated' ? qty : 0,
       seats,
       printed: false,
       printFee: 0,
       amount: (type === 'seated' ? 45 : 35) * qty,
+      ...(type === 'seated' ? { seatedUnitPrice: 45 } : { standingUnitPrice: 35 }),
+      studentTickets: 0,
       mode: i % 2 ? 'guest' : 'student',
       status: i < 11 ? 'paid' : i < 16 ? 'payment' : 'email',
       created: `2026-11-${20 + Math.floor(i / 3)}T${String(10 + (i % 9)).padStart(2, '0')}:00:00+01:00`,
@@ -28,7 +31,7 @@ export function inventoryFor(orders: Order[]): Inventory {
   const active = orders.filter((o) => o.status !== 'cancelled');
   return {
     halls: ['Festsaal', 'Spiegelsaal', 'Gartensaal'],
-    prices: { standing: 35, seated: 45 },
+    prices: { standing: 35, seated: 45, standingStudent: 23 },
     standingCapacity: 600,
     tables: [0, 1, 2].flatMap((hall) =>
       [1, 2, 3, 4].map((number) => ({
@@ -46,7 +49,7 @@ export function inventoryFor(orders: Order[]): Inventory {
       })),
     ),
     maxPerOrder: 6,
-    standingReserved: active.filter((o) => o.type === 'standing').reduce((n, o) => n + o.qty, 0),
+    standingReserved: active.reduce((n, o) => n + o.standingQty, 0),
     occupiedSeats: active.flatMap((o) => o.seats),
     printedTicketFee: 1.5,
   };

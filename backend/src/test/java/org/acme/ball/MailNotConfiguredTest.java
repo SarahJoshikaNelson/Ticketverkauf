@@ -34,13 +34,11 @@ class MailNotConfiguredTest {
     }
 
     @Test
-    void ordersAndLoginsAreRejected() {
+    void ordersAreRejected() {
         given().contentType(ContentType.JSON).body(Map.of("name", "Gast", "email", "gast@example.invalid",
                 "mode", "guest", "type", "seated", "qty", 0,
                 "tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1)), "consent", true))
             .post("/api/orders").then().statusCode(503).body("code", equalTo("MAIL_NOT_CONFIGURED"));
-        given().contentType(ContentType.JSON).body(Map.of("name", "S", "email", "if220123@htl-leonding.ac.at"))
-            .post("/api/login-requests").then().statusCode(503).body("code", equalTo("MAIL_NOT_CONFIGURED"));
         given().get("/api/admin/orders").then().body("$", hasSize(0));
         given().get("/api/inventory").then().body("occupiedSeats", hasSize(0));
     }

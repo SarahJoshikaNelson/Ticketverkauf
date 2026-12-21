@@ -547,54 +547,6 @@ summary:focus-visible {
     color var(--dur) var(--ease-out);
 }
 
-/* ---- Admin login ------------------------------------------------------------------------------- */
-
-.admin-login {
-  background: #f6f0f1;
-  min-height: calc(100vh - 125px);
-  display: grid;
-  place-items: center;
-  padding: 56px 18px;
-}
-.admin-login-card {
-  width: min(100%, 400px);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 34px 32px 28px;
-  display: grid;
-  gap: 4px;
-  animation: enter var(--dur-slow) var(--ease-out) both;
-}
-.admin-login-card .eyebrow {
-  font-size: 0.75rem;
-}
-.admin-login-card h1 {
-  font-size: 2.2rem;
-  margin: 12px 0 6px;
-}
-.admin-login-card > p:not(.error) {
-  font-size: 0.875rem;
-  color: var(--muted);
-  margin: 0 0 14px;
-}
-.admin-login-card .notice {
-  margin: 0 0 14px;
-}
-.admin-login-card .field {
-  margin: 0;
-}
-.admin-login-card .error {
-  margin: 0;
-  min-height: 1.5em;
-}
-.admin-login-card .button {
-  margin-top: 6px;
-}
-.admin-login-card .text-link {
-  justify-self: center;
-  margin-top: 16px;
-}
 .admin-title-actions {
   display: flex;
   gap: 10px;
@@ -602,29 +554,7 @@ summary:focus-visible {
   align-items: center;
   justify-content: flex-end;
 }
-/* Remaining session time: quiet, fixed width so the ticking digits never move the buttons */
-.session-timer {
-  min-width: 17ch;
-  text-align: right;
-  font-size: 0.75rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  cursor: help;
-  transition: color var(--dur) var(--ease-out);
-}
-.session-timer.soon {
-  color: var(--red);
-  font-weight: 600;
-}
 @media (max-width: 650px) {
-  .admin-login {
-    padding: 32px 14px;
-    align-items: start;
-  }
-  .admin-login-card {
-    padding: 26px 20px 22px;
-  }
   .admin-title-actions {
     flex-direction: column;
     align-items: stretch;
@@ -632,10 +562,6 @@ summary:focus-visible {
   .admin-title-actions > .button {
     font-size: 0.75rem;
     padding: 9px 11px;
-  }
-  .session-timer {
-    text-align: left;
-    min-width: 0;
   }
 }
 
@@ -718,4 +644,938 @@ summary:focus-visible {
   color: #fff;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* ---- HTL student ticket ---------------------------------------------------------------------- */
+
+.choice .student-price {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ticket-card .student-price {
+  margin: 0 0 12px;
+  font-size: 0.875rem;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+.check-field.student-ticket {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-sunken);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Navbar: HTL login state ---------------------------------------------------------------- */
+
+.header-user span {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-menu .mobile-action {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+.mobile-menu .mobile-action:hover,
+.mobile-menu .mobile-action:focus-visible {
+  background: #ffffff10;
+}
+.mobile-menu .mobile-user {
+  padding: 6px 12px 0;
+  font-size: 0.8rem;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Step 1: standard tickets and seats combined in one order ---------------------------------- */
+
+.combine-hint {
+  margin: -4px 0 20px;
+}
+/* Both cards can be "selected" (✓) at once: each is in the cart when its count is above 0 */
+.ticket-kinds {
+  align-items: stretch;
+}
+.choice.ticket-kind {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  cursor: default;
+}
+/* The card itself is not a button: only its controls give press feedback */
+.choice.ticket-kind:active {
+  transform: none;
+}
+.choice.ticket-kind:hover:not(.selected) {
+  border-color: var(--line);
+  background: white;
+}
+.choice.ticket-kind.sold-out {
+  opacity: 0.6;
+}
+.kind-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 42px;
+  margin-top: auto;
+  padding-top: 16px;
+  font-size: 0.875rem;
+}
+.ticket-kind .ticket-availability {
+  margin-bottom: 4px;
+}
+.kind-action .quantity {
+  background: white;
+}
+.kind-action .text-link {
+  margin: 0;
+  color: var(--primary);
+}
+.seat-section {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 16px;
+}
+.seat-section h3 {
+  font-size: 1.6rem;
+  margin: 0 0 4px;
+}
+.seat-section h3 .optional {
+  margin-left: 6px;
+  font-family: var(--body);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  vertical-align: middle;
+}
+.seat-section > .small {
+  margin: 0 0 16px;
+}
+
+/* ---- Summary: one cart for both kinds ------------------------------------------------------- */
+
+/* Every cart line is the same grid: label | price | ×. The price and × columns keep their
+   position from row to row, so prices line up and every × sits on the same axis. Outside
+   step 1 there is no × column at all. */
+.summary-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 0 0 20px;
+  padding: 5px 12px 5px 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #efdee1;
+  white-space: nowrap;
+}
+.summary-badge .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.summary-badge.discount {
+  background: rgb(249 224 118 / 0.14);
+  color: var(--yellow);
+}
+.cart {
+  display: grid;
+  gap: 16px;
+}
+.cart-group {
+  display: grid;
+  gap: 6px;
+  animation: enter var(--dur) var(--ease-out);
+}
+.cart-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 28px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: #efdee1;
+}
+.cart.editable .cart-row {
+  grid-template-columns: minmax(0, 1fr) auto 28px;
+}
+.cart-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cart-price,
+.cart-count {
+  justify-self: end;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cart-head {
+  font-weight: 600;
+  color: white;
+}
+.cart-head .cart-count {
+  font-weight: 400;
+  color: #efdee1;
+}
+/* Hall name, once above its seats */
+.cart-sub {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  color: #d8b5bb;
+}
+.cart-empty {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.06);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  animation: fade var(--dur) var(--ease-out);
+}
+.summary .cart-empty {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #efdee1;
+}
+/* −  2  + on one line, buttons of equal size, number centred between them */
+.cart-stepper {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.cart-stepper button,
+.cart-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 1rem;
+  line-height: 1;
+  color: white;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+/* Soft filled circles, no outlines: the only line in the card is the one above "Gesamt" */
+/* The prototype's `.summary button { margin-top: 23px }` is meant for the gold button; without this
+   reset it pushes −, + and × below the number and the labels. */
+.summary .cart button {
+  margin: 0;
+}
+.cart-stepper button {
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.12);
+}
+.cart-stepper button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.22);
+}
+.cart-stepper button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.cart-stepper button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.cart-stepper-value {
+  min-width: 2ch;
+  text-align: center;
+  line-height: 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cart-remove {
+  justify-self: end;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: #e4bfc6;
+}
+.cart-remove .icon {
+  width: 14px;
+  height: 14px;
+}
+.cart-remove:hover {
+  background: rgb(255 255 255 / 0.12);
+  color: white;
+}
+/* The cart is followed by exactly one divider: the dashed line of .summary-total */
+.summary .cart + .summary-total {
+  margin-top: 22px;
+}
+/* Bigger touch targets on phones; the × column grows with them */
+@media (max-width: 650px) {
+  .cart.editable .cart-row {
+    grid-template-columns: minmax(0, 1fr) auto 36px;
+  }
+  .cart-stepper button,
+  .cart-remove {
+    width: 36px;
+    height: 36px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cart-stepper button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* ---- Login choice dialog: guest | HTL account ----------------------------------------------- */
+
+.modal.split {
+  width: min(720px, 100%);
+}
+.login-choice {
+  align-items: stretch;
+}
+/* Each column: icon, title, text, and the button pinned to the bottom so both buttons line up */
+.modal .login-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  cursor: default;
+}
+.modal .login-option p {
+  flex: 1;
+  margin: 0 0 18px;
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+.modal .login-option .button {
+  margin-top: auto;
+}
+.modal .login-option:hover {
+  background: var(--surface);
+  border-color: var(--line);
+}
+@media (max-width: 650px) {
+  .modal .login-option {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .modal .login-option .icon {
+    margin-bottom: 10px;
+  }
+}
+
+/* ---- Login dialog: guest name + e-mail ------------------------------------------------------- */
+
+.guest-form {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+.guest-form .field {
+  margin: 0;
+}
+.modal .guest-login {
+  align-items: stretch;
+}
+/* What "Code per E-Mail senden" does, right under the button */
+.guest-hint {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  background: #f7f1d7;
+  border: 1px solid #e8daa4;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.guest-hint .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+.modal .guest-error {
+  padding-top: 0;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+.modal .guest-error:empty {
+  display: none;
+}
+
+/* ---- Login dialog: step 2, the code from the mail ---------------------------------------------- */
+
+.modal .code-intro {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  animation: enter var(--dur) var(--ease-out);
+}
+.guest-code-form {
+  display: grid;
+  gap: 12px;
+  animation: enter var(--dur) var(--ease-out);
+}
+.guest-code-form .field {
+  margin: 14px 0 0;
+}
+.field input.code-input {
+  font-size: 1.6rem;
+  font-weight: 600;
+  letter-spacing: 0.35em;
+  text-align: center;
+  padding: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.field input.code-input::placeholder {
+  color: #d9c9cd;
+}
+.field input.code-input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-top: 20px;
+}
+.code-actions .text-link {
+  margin: 0;
+  color: var(--primary);
+}
+.code-actions .text-link:disabled {
+  color: var(--muted);
+  border-bottom-color: transparent;
+  cursor: default;
+  font-variant-numeric: tabular-nums;
+}
+.modal .code-spam {
+  margin: 16px 0 0;
+  font-size: 0.75rem;
+}
+
+/* ---- Meine Tickets: e-mail code ------------------------------------------------------------------ */
+
+.code-panel {
+  max-width: 620px;
+}
+.code-panel h2 {
+  font-size: 1.6rem;
+}
+.code-panel > p {
+  font-size: 0.9rem;
+  margin: 0 0 16px;
+}
+.account-code-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.account-code-form .field {
+  margin: 0;
+  flex: 1 1 200px;
+  max-width: 260px;
+}
+.account-code-form .field input.code-input {
+  font-size: 1.25rem;
+  padding: 10px 12px;
+}
+.code-panel .error {
+  min-height: 1.5em;
+  margin: 8px 0 0;
+}
+
+.photo-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.photo-pages select,
+.photo-pages input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  padding: 8px;
+}
+.photo-pages input {
+  width: 3.5rem;
+  min-height: 44px;
+  padding-inline: 3px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 1rem;
+}
+/* Gallery photos have their own layout, independent from the cropped home cards. */
+.gallery-grid {
+  --gutter: clamp(8px, 1vw, 16px);
+  display: block;
+  scroll-margin-top: 110px;
+}
+.gallery-grid > .photo-pages {
+  justify-content: center;
+  margin: clamp(24px, 3vw, 40px) auto 0;
+  max-width: 24rem;
+}
+.photo-album + .photo-album {
+  margin-top: 40px;
+}
+.photo-album h2 {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 0 0 16px;
+  font-size: clamp(1.35rem, 2vw, 1.75rem);
+}
+.photo-album h2::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.photo-row {
+  display: flex;
+  align-items: center;
+  gap: var(--gutter);
+}
+.photo-row + .photo-row {
+  margin-top: var(--gutter);
+}
+.gallery-photo {
+  min-width: 0;
+  flex: var(--photo-ratio) 1 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.gallery-photo img {
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+.gallery-photo:only-child {
+  max-width: 860px;
+  margin-inline: auto;
+}
+.gallery-photo.portrait:only-child {
+  max-width: 440px;
+}
+@media (min-width: 651px) {
+  /* A 3:2 feature beside two stacked 3:2 frames, accounting for the middle gap. */
+  .landscape-trio:nth-of-type(3n + 1) {
+    --side: calc((100% - 2.5 * var(--gutter)) / 3);
+    display: grid;
+    grid-template-columns: 1fr var(--side);
+  }
+  .landscape-trio:nth-of-type(6n + 1) > :first-child {
+    grid-row: span 2;
+  }
+  .landscape-trio:nth-of-type(6n + 4) {
+    grid-template-columns: var(--side) 1fr;
+  }
+  .landscape-trio:nth-of-type(6n + 4) > :last-child {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+}
+@media (max-width: 850px) {
+  .photo-row {
+    flex-wrap: wrap;
+  }
+  .photo-row:has(.portrait) > .gallery-photo {
+    flex: 1 1 100%;
+  }
+  .photo-row:has(.portrait) > .portrait {
+    flex-basis: calc((100% - var(--gutter)) / 2);
+    max-width: 440px;
+    margin-inline: auto;
+  }
+}
+@media (max-width: 650px) {
+  .gallery-photo {
+    flex: 1 1 100%;
+  }
+  .landscape-trio > :not(:first-child) {
+    flex-basis: calc((100% - var(--gutter)) / 2);
+  }
+}
+.photo-pages > div,
+.photo-pages label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.photo-pages > div {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.photo-controls {
+  display: flex;
+  gap: 10px;
+}
+.modal .photo-title {
+  overflow-wrap: anywhere;
+  padding-right: 32px;
+}
+.memory-card {
+  background: #39070d;
+}
+@media (max-width: 650px) {
+  html:has(.mobile-menu.open),
+  body:has(.mobile-menu.open) {
+    background: var(--primary);
+  }
+  body:has(.mobile-menu.open) {
+    overflow: hidden;
+  }
+}
+
+.lightbox-image {
+  max-height: min(55dvh, 560px);
+}
+@media (max-width: 650px) {
+  .photo-pages > div {
+    width: 100%;
+    font-size: 0.875rem;
+  }
+  .photo-pages > div,
+  .photo-pages label {
+    gap: 4px;
+  }
+  .photo-pages .button {
+    padding-inline: 7px;
+  }
+  .photo-pages select {
+    max-width: 64vw;
+    padding-inline: 4px;
+  }
+}
+
+/* ---- Admin panel: four calm views, money first ------------------------------------------------ */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.admin-card {
+  margin-top: 22px;
+}
+.admin-main > .admin-card:first-of-type,
+.admin-main > .tools-grid {
+  margin-top: 0;
+}
+
+/* KPI cards: euro amounts must fit in four columns without wrapping */
+.finance-kpis .metric strong {
+  font-size: clamp(1.45rem, 2.1vw, 2rem);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.finance-kpis .kpi-paid strong {
+  color: #2b632c;
+}
+.finance-kpis .kpi-pending strong {
+  color: #8a6512;
+}
+.kpi-of {
+  font-family: var(--body);
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+/* What needs doing: one calm line each, the whole line is the button */
+.admin-alerts {
+  display: grid;
+  gap: 10px;
+  margin: 22px 0;
+}
+.admin-alert {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 14px 18px;
+  border: 1px solid #ecd9a0;
+  border-radius: 3px;
+  background: #fff8e1;
+  color: var(--ink);
+  font-size: 0.875rem;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.admin-alert .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: #8a6512;
+}
+.admin-alert.quiet {
+  border-color: var(--line);
+  background: white;
+}
+.admin-alert.quiet .icon {
+  color: #5b6e76;
+}
+.admin-alert.done {
+  border-color: #c9dec2;
+  background: #edf5e9;
+}
+.admin-alert.done .icon {
+  color: #2b632c;
+}
+.admin-alert-go {
+  flex: none;
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--primary);
+}
+.admin-alert-go::after {
+  content: ' →';
+}
+button.admin-alert {
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+button.admin-alert:hover {
+  border-color: #d9bd6a;
+}
+button.admin-alert.quiet:hover {
+  border-color: var(--line-strong);
+}
+
+/* Tables: amounts right-aligned with tabular digits, details as a muted second line */
+.admin-table th.num,
+.admin-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.admin-table td {
+  vertical-align: top;
+}
+.admin-table td small {
+  margin-top: 3px;
+}
+.admin-table tr.total td {
+  font-weight: 600;
+  border-bottom: 0;
+  border-top: 1px solid var(--line);
+}
+.orders-table tr.cancelled td {
+  color: var(--muted);
+}
+.orders-table td small {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.actions-col {
+  text-align: right;
+}
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.table-action.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+.empty-row {
+  padding: 32px 13px;
+  text-align: center;
+  color: var(--muted);
+}
+.admin-card .table-toolbar {
+  gap: 12px;
+}
+.admin-card .table-toolbar .search {
+  flex: 1;
+  width: auto;
+  max-width: 440px;
+}
+.admin-card .view-tabs {
+  margin: 0 0 16px;
+}
+.admin-foot {
+  margin-top: 16px;
+  line-height: 1.6;
+}
+.admin-foot code {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--soft);
+  font-size: 0.7rem;
+}
+
+/* Werkzeuge */
+.tools-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px;
+}
+.tools-grid .admin-card {
+  margin-top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.tools-grid .card-title {
+  margin-bottom: 12px;
+}
+.tool-text {
+  flex: 1;
+  margin: 0 0 18px;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.danger-zone {
+  border-style: dashed;
+}
+
+@media (max-width: 1100px) {
+  .finance-kpis {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 650px) {
+  .admin-card .table-toolbar {
+    flex-wrap: wrap;
+  }
+  .admin-card .table-toolbar .search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .admin-alert {
+    align-items: flex-start;
+  }
+}
+
+/* "Offen" card: how many orders, and what is still missing for them (no euro amounts) */
+.kpi-missing {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  color: #915862;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-missing b {
+  display: inline-block;
+  min-width: 1.6ch;
+  color: var(--ink);
+}
+.kpi-missing span {
+  color: var(--muted);
+}
+
+/* Order list: who | what | amount | status + what is missing | action */
+.orders-table td {
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+.orders-table td > strong {
+  font-weight: 600;
+}
+.orders-table .order-ref {
+  font-size: 0.7rem;
+  letter-spacing: 0.02em;
+}
+.orders-table td.amount {
+  font-weight: 600;
+}
+.qty-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.qty-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--primary);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.qty-chip.seat {
+  background: #f4e8eb;
+}
+.orders-table .missing {
+  margin-top: 5px;
+}
+.orders-table .missing.warn {
+  color: #8a6512;
+  font-weight: 500;
+}
+.orders-table tr.cancelled .qty-chip {
+  opacity: 0.6;
+}
+
+/* Printed or digital at a glance; ticket numbers and dates as quiet second lines */
+.qty-chip.printed {
+  background: #fff0c1;
+  color: #6b4f10;
+}
+.qty-chip.digital {
+  background: transparent;
+  color: var(--muted);
+  padding-inline: 2px;
+}
+.orders-table .ticket-numbers {
+  font-size: 0.7rem;
+  letter-spacing: 0.02em;
+}
+.order-dates {
+  font-variant-numeric: tabular-nums;
+}
+.order-dates .paid-on {
+  color: #2b632c;
 }

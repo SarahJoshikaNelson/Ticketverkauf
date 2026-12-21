@@ -9,5 +9,5 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ConfigDto(String presaleStart, String presaleEnd, String presaleStatus, String supportEmail,
-                        int paymentDeadlineDays) {
+                        int paymentDeadlineDays, String keycloakIssuer, String keycloakClientId) {
 }

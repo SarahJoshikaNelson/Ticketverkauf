@@ -1,14 +1,14 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { AdminAuthService } from './admin-auth.service';
+import { AuthService } from './auth.service';
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from './api.service';
 import { adminStats, filterOrders, ordersCsv } from './format';
 import { InventoryStore } from './inventory.store';
-import { Order, PaymentMethod } from './models';
+import { AdminStats, Order, PaymentMethod } from './models';
 import { ToastService } from './toast.service';
 
-export type AdminTab = 'overview' | 'orders';
-/** Order list views: all, paid, payment outstanding, e-mail unconfirmed. */
-export type AdminView = 'all' | 'paid' | 'payment' | 'email';
+export type AdminTab = 'overview' | 'orders' | 'seats' | 'tools';
+/** Order list views: all, paid, payment outstanding, e-mail unconfirmed, cancelled. */
+export type AdminView = 'all' | 'paid' | 'payment' | 'email' | 'cancelled';
 
 @Injectable({ providedIn: 'root' })
 export class AdminStore {
@@ -20,26 +20,42 @@ export class AdminStore {
   readonly search = signal('');
   readonly filter = signal<AdminView>('all');
   readonly orders = signal<Order[]>([]);
+  /** Exact money and ticket totals from the server (`null` until loaded or when loading failed). */
+  readonly finance = signal<AdminStats | null>(null);
   readonly busy = signal(false);
 
   constructor() {
     // Logged out (button, 401 or inactivity): forget the customer data held in memory.
-    const auth = inject(AdminAuthService);
+    const auth = inject(AuthService);
     effect(() => {
-      if (!auth.authenticated()) untracked(() => this.orders.set([]));
+      if (!auth.isAdmin())
+        untracked(() => {
+          this.orders.set([]);
+          this.finance.set(null);
+        });
     });
   }
 
   readonly filtered = computed(() => filterOrders(this.orders(), this.search(), this.filter()));
   readonly stats = computed(() => adminStats(this.orders()));
 
+  /** Orders and the finance totals together, so both always describe the same state. */
   async load(): Promise<boolean> {
     try {
-      this.orders.set(await this.api.adminOrders());
+      const [orders, finance] = await Promise.all([this.api.adminOrders(), this.api.adminStats()]);
+      this.orders.set(orders);
+      this.finance.set(finance);
       return true;
     } catch {
       return false;
     }
+  }
+
+  /** Jumps to the order list with one status view (quick actions on the overview). */
+  showOrders(view: AdminView): void {
+    this.search.set('');
+    this.filter.set(view);
+    this.tab.set('orders');
   }
 
   find(id: string): Order | undefined {

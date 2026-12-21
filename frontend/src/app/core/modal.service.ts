@@ -2,12 +2,11 @@ import { Injectable, Injector, afterNextRender, computed, inject, signal } from 
 
 export type ModalState =
   | { kind: 'login' }
-  | { kind: 'login-sent'; email: string }
   | { kind: 'legal'; tab: 'privacy' | 'imprint' }
   | { kind: 'admin-order'; id: string }
   | { kind: 'payment-confirm'; id: string }
   | { kind: 'cancel-confirm'; id: string }
-  | { kind: 'memory'; index: number };
+  | { kind: 'memory'; index: number; albumOnly?: boolean };
 
 /** Single dialog slot rendered into #modal-root, with the prototype's focus handling. */
 @Injectable({ providedIn: 'root' })
@@ -25,7 +24,11 @@ export class ModalService {
     this.state.set(state);
     document.body.style.overflow = 'hidden';
     afterNextRender(
-      () => document.getElementById('modal-root')?.querySelector<HTMLElement>('input,button,a,select')?.focus(),
+      () =>
+        document
+          .getElementById('modal-root')
+          ?.querySelector<HTMLElement>('input,button,a,select')
+          ?.focus(),
       { injector: this.injector },
     );
   }

@@ -12,7 +12,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
-import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
@@ -21,7 +20,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A booking. {@code code} is the public booking number (e.g. {@code BALL-1A2B3C4D}); the numeric
+ * A booking of standard tickets ({@link #standingQty}), seats ({@link #seats}) or both at once.
+ * {@code code} is the public booking number (e.g. {@code BALL-1A2B3C4D}); the numeric
  * {@code id} stays internal. {@code seats} keeps the booked positions even after cancellation, while
  * {@link Seat#heldBy} says who holds a seat right now.
  */
@@ -37,6 +37,20 @@ public class TicketOrder extends PanacheEntityBase {
     @Column(nullable = false, unique = true, length = 20)
     public String code;
 
+    /**
+     * Secret for public access to this order (order page, QR codes, e-mail links, "Meine Tickets" in
+     * the buyer's browser). The booking number alone is not enough to read an order.
+     */
+    @Column(name = "access_token", nullable = false, unique = true, length = 36)
+    public String accessToken;
+
+    /**
+     * Secret that only travels in the confirmation e-mail ({@code &k=}), never to the browser that
+     * placed the order. Clicking the link proves the guest owns the address ("Meine Tickets").
+     */
+    @Column(name = "email_key", nullable = false, length = 36)
+    public String emailKey;
+
     @Column(nullable = false, length = 100)
     public String name;
 
@@ -47,14 +61,19 @@ public class TicketOrder extends PanacheEntityBase {
     @Column(nullable = false, length = 20)
     public BookingMode mode;
 
-    @ManyToOne(optional = false)
-    @JoinColumn(name = "category_id")
-    public TicketCategory category;
-
+    /** All tickets of the order: {@link #standingQty} + {@link #seatedQty}. */
     @Column(nullable = false)
     public int qty;
 
-    /** Total in euros: category price × quantity plus {@link #printFee}, fixed when the order is placed. */
+    /** Standard tickets (admission without a seat). */
+    @Column(name = "standing_qty", nullable = false)
+    public int standingQty;
+
+    /** Seat tickets, one per entry of {@link #seats}. */
+    @Column(name = "seated_qty", nullable = false)
+    public int seatedQty;
+
+    /** Total in euros: ticket prices (regular and student) plus {@link #printFee}, fixed when the order is placed. */
     @Column(nullable = false, precision = 10, scale = 2)
     public BigDecimal amount;
 
@@ -92,10 +111,29 @@ public class TicketOrder extends PanacheEntityBase {
     @Column(name = "payment_reference", unique = true, length = 40)
     public String paymentReference;
 
-    /** The school account the order was placed with ({@link BookingMode#STUDENT} only). */
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id")
-    public AppUser user;
+    /** Keycloak account ({@code sub}) the order was placed with ({@link BookingMode#STUDENT} only). */
+    @Column(name = "keycloak_subject", length = 100)
+    public String keycloakSubject;
+
+
+    /** Regular price per standard ticket when the order was placed; {@code null} without standard tickets. */
+    @Column(name = "standing_unit_price", precision = 10, scale = 2)
+    public BigDecimal standingUnitPrice;
+
+    /** Price per seat ticket when the order was placed; {@code null} without seats. */
+    @Column(name = "seated_unit_price", precision = 10, scale = 2)
+    public BigDecimal seatedUnitPrice;
+
+    /**
+     * Standard tickets at the student price (0 or 1, counted in {@link #standingQty}; at most one per
+     * Keycloak account across active orders).
+     */
+    @Column(name = "student_tickets", nullable = false)
+    public int studentTickets;
+
+    /** Student price per ticket when the order was placed; {@code null} without a student ticket. */
+    @Column(name = "student_unit_price", precision = 10, scale = 2)
+    public BigDecimal studentUnitPrice;
 
     @ManyToMany
     @JoinTable(name = "order_seat", joinColumns = @JoinColumn(name = "order_id"),
@@ -103,7 +141,7 @@ public class TicketOrder extends PanacheEntityBase {
     @OrderBy("id")
     public List<Seat> seats = new ArrayList<>();
 
-    public TicketType type() {
-        return category.type;
+    public boolean hasSeats() {
+        return seatedQty > 0;
     }
 }

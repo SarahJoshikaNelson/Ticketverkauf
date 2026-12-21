@@ -2,10 +2,10 @@ package org.acme.ball.entity;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** Kind of simulated e-mail. */
+/** Kind of e-mail sent. */
 public enum MailKind {
     @JsonProperty("verify") VERIFY,
     @JsonProperty("payment") PAYMENT,
-    @JsonProperty("login") LOGIN,
-    @JsonProperty("tickets") TICKETS
+    @JsonProperty("tickets") TICKETS,
+    @JsonProperty("guest-link") GUEST_LINK
 }

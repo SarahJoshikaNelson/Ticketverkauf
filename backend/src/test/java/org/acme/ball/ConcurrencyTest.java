@@ -231,6 +231,40 @@ class ConcurrencyTest {
     }
 
     @Test
+    void mixedOrdersRacingSeatOrdersStandingOrdersAndCancelsNeverDeadlockOrOversell() throws Exception {
+        // Mixed orders lock STANDING then SEATED; seat orders and cancels lock only SEATED, standing
+        // orders only STANDING. Everything at once must finish cleanly with exactly one winner of
+        // table 14 (4 seats, everyone wants all of them); the cancelled order sits at another table.
+        String toCancel = post("/api/orders", seated("storno@example.invalid", List.of(table(0, 5, 1))), null, false)
+            .body().path("id").asText();
+        List<Callable<Result>> tasks = new ArrayList<>();
+        for (int i = 0; i < THREADS; i++) {
+            String email = "mix" + i + "@example.invalid";
+            tasks.add(switch (i % 3) {
+                case 0 -> () -> post("/api/orders", Map.of("name", "Gast", "email", email, "mode", "guest",
+                    "standingQty", 2, "tables", List.of(table(0, 14, 4)), "consent", true, "printed", false), null, false);
+                case 1 -> () -> post("/api/orders", seated(email, List.of(table(0, 14, 4))), null, false);
+                default -> () -> post("/api/orders", standing(email, 1), null, false);
+            });
+        }
+        tasks.add(() -> post("/api/admin/orders/" + toCancel + "/cancel", null, null, true));
+        long start = System.nanoTime();
+        List<Result> results = race(tasks);
+        long millis = (System.nanoTime() - start) / 1_000_000;
+
+        assertNoServerErrors(results);
+        // One order wins table 14; mixed orders that lose it book no standard tickets either.
+        long seatWinners = results.subList(0, THREADS).stream()
+            .filter(r -> r.status() == 201 && r.body().path("seatedQty").asInt() == 4).count();
+        assertEquals(1, seatWinners);
+        long standingTickets = results.subList(0, THREADS).stream().filter(r -> r.status() == 201)
+            .mapToLong(r -> r.body().path("standingQty").asLong()).sum();
+        given().get("/api/inventory").then().body("occupiedSeats", hasSize(4))
+            .body("standingReserved", org.hamcrest.Matchers.equalTo((int) standingTickets));
+        assertTrue(millis < 8_000, "finished in " + millis + " ms, below the 10 s lock timeout (no deadlock wait)");
+    }
+
+    @Test
     void identicalRequestsWithOneIdempotencyKeyBookOnce() throws Exception {
         Map<String, Object> body = seated("doppelklick@example.invalid", List.of(table(2, 200, 2)));
         List<Callable<Result>> tasks = new ArrayList<>();
@@ -251,17 +285,19 @@ class ConcurrencyTest {
     void confirmingCancellingAndExpiringAtTheSameTimeNeverDeadlocks() throws Exception {
         // Six seated orders whose holds are all "expired" for the cleanup running in parallel.
         List<String> ids = new ArrayList<>();
+        Map<String, String> tokens = new java.util.HashMap<>();
         for (int i = 0; i < 6; i++) {
             Result r = post("/api/orders", seated("mix" + i + "@example.invalid", List.of(table(0, 2, 1))), null, false);
             assertEquals(201, r.status(), r.body().toString());
             ids.add(r.body().path("id").asText());
+            tokens.put(r.body().path("id").asText(), r.body().path("accessToken").asText());
         }
         Instant later = Instant.now().plus(Duration.ofHours(1));
         List<Callable<Result>> tasks = new ArrayList<>();
         for (int i = 0; i < ids.size(); i++) {
             String id = ids.get(i);
             tasks.add(i % 2 == 0
-                ? () -> post("/api/orders/" + id + "/verify", null, null, false)
+                ? () -> post("/api/orders/" + id + "/verify?t=" + tokens.get(id), null, null, false)
                 : () -> post("/api/admin/orders/" + id + "/cancel", null, null, true));
             // The expiry cleanup (scheduler) runs concurrently with every confirmation and cancellation.
             tasks.add(() -> {
@@ -276,7 +312,8 @@ class ConcurrencyTest {
         results.stream().filter(r -> r.status() >= 400).forEach(r -> assertTrue(
             r.code().equals("RESERVATION_EXPIRED"), "unexpected " + r.status() + " " + r.body()));
         for (String id : ids) {
-            String status = given().get("/api/orders/" + id).then().statusCode(200).extract().path("status");
+            String status = given().queryParam("t", tokens.get(id)).get("/api/orders/" + id).then().statusCode(200)
+                .extract().path("status");
             assertTrue(status.equals("payment") || status.equals("cancelled"), id + " ended " + status);
         }
     }

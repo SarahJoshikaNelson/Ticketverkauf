@@ -3,7 +3,7 @@
 -- Seed rows use ids below 1000 (seats below 2000); identity columns are restarted above them at the end.
 
 -- Ticket categories: a standard ticket (admission without a seat) and the seat upgrade
-INSERT INTO ticket_category (id, type, name, price, quota) VALUES (1, 'STANDING', 'Standard-Ticket', 35.00, 1104);
+INSERT INTO ticket_category (id, type, name, price, quota) VALUES (1, 'STANDING', 'Standard-Ticket', 25.00, 1104);
 INSERT INTO ticket_category (id, type, name, price, quota) VALUES (2, 'SEATED', 'Sitzplatz-Ticket', 45.00, 802);
 
 -- Halls and tables from the Palais seat plans (Sitzpläne.pdf, Ballbestuhlung PDFs): 834 seats,
@@ -95,8 +95,6 @@ INSERT INTO ball_table (id, hall_index, hall_name, table_number, label, sellable
 INSERT INTO ball_table (id, hall_index, hall_name, table_number, label, sellable, pos_x, pos_y, rotation, seats_top, seats_right, seats_bottom, seats_left) VALUES (82, 4, 'Bildersaalgalerie', 225, NULL, TRUE, 41.1, 20, 0, 3, 2, 0, 2);
 
 -- Committee accounts for the admin area (the admin endpoints are not protected yet)
-INSERT INTO app_user (id, email, name, role, graduating_class, last_login_at) VALUES (1, 'ballkomitee@htl-leonding.ac.at', 'Ballkomitee', 'ADMIN', FALSE, NULL);
-INSERT INTO app_user (id, email, name, role, graduating_class, last_login_at) VALUES (2, 'finanzteam@htl-leonding.ac.at', 'Finanzteam', 'ADMIN', FALSE, NULL);
 
 -- Seats: one row per seat of every table for sale, all free
 INSERT INTO seat (id, table_id, seat_number, status, reserved_until, held_by_order_id, version) SELECT ROW_NUMBER() OVER (ORDER BY t.id, r.X), t.id, r.X, 'FREE', NULL, NULL, 0 FROM ball_table t JOIN SYSTEM_RANGE(1, 40) r ON r.X <= t.seats_top + t.seats_right + t.seats_bottom + t.seats_left WHERE t.sellable;
@@ -108,6 +106,5 @@ INSERT INTO ticket_counter (id, next_number) VALUES (1, 1);
 ALTER TABLE ticket_category ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE ball_table ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE seat ALTER COLUMN id RESTART WITH 2000;
-ALTER TABLE app_user ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE ticket_order ALTER COLUMN id RESTART WITH 1000;
 ALTER TABLE ticket ALTER COLUMN id RESTART WITH 1000;
