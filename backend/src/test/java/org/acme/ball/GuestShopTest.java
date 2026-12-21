@@ -36,9 +36,9 @@ class GuestShopTest {
         return comparesEqualTo(BigDecimal.valueOf(value));
     }
 
-    private static Map<String, Object> guestOrder(String type, int qty, List<Map<String, Integer>> seats) {
+    private static Map<String, Object> guestOrder(String type, int qty, List<Map<String, Integer>> tables) {
         return new HashMap<>(Map.of("name", "Oma Gast", "email", "oma@example.invalid", "mode", "guest",
-            "type", type, "qty", qty, "seats", seats, "consent", true, "printed", false));
+            "type", type, "qty", qty, "tables", tables, "consent", true, "printed", false));
     }
 
     private static void guestShopWorks(RequestSpecification spec) {
@@ -56,8 +56,8 @@ class GuestShopTest {
 
         // Seat plan: hold, then order the held seat
         String client = "gast0000-0000-4000-8000-000000000001";
-        List<Map<String, Integer>> seat = List.of(Map.of("hall", 1, "table", 2, "seat", 3));
-        given(spec).contentType(ContentType.JSON).body(Map.of("clientToken", client, "seats", seat))
+        List<Map<String, Integer>> seat = List.of(Map.of("hall", 1, "table", 151, "qty", 1));
+        given(spec).contentType(ContentType.JSON).body(Map.of("clientToken", client, "tables", seat))
             .post("/api/seats/hold").then().statusCode(200);
         Map<String, Object> seated = guestOrder("seated", 0, seat);
         seated.put("clientToken", client);

@@ -48,9 +48,9 @@ class PresaleAndDeadlineTest {
         AdminAuth.authenticate();
     }
 
-    private static String order(String email, Map<String, Integer> seat) {
+    private static String order(String email, Map<String, Integer> table) {
         Map<String, Object> body = Map.of("name", "Frist", "email", email, "mode", "guest", "type", "seated",
-            "qty", 0, "seats", List.of(seat), "consent", true, "printed", false);
+            "qty", 0, "tables", List.of(table), "consent", true, "printed", false);
         return given().contentType(ContentType.JSON).body(body).post("/api/orders").then().statusCode(201)
             .extract().path("id");
     }
@@ -73,7 +73,7 @@ class PresaleAndDeadlineTest {
 
     @Test
     void ordersShowTheDueDateSevenDaysAfterTheReservation() throws Exception {
-        String id = order("frist@example.invalid", Map.of("hall", 0, "table", 1, "seat", 1));
+        String id = order("frist@example.invalid", Map.of("hall", 0, "table", 2, "qty", 1));
         String due = given().get("/api/orders/" + id).then().extract().path("paymentDueAt");
         LocalDate expected = LocalDate.now(VIENNA).plusDays(7);
         OffsetDateTime dueAt = OffsetDateTime.parse(due);
@@ -98,10 +98,10 @@ class PresaleAndDeadlineTest {
 
     @Test
     void unpaidReservationsAreCancelledAfterTheDeadlineAndFreeTheirSeats() {
-        String unconfirmed = order("a@example.invalid", Map.of("hall", 1, "table", 1, "seat", 1));
-        String confirmed = order("b@example.invalid", Map.of("hall", 1, "table", 1, "seat", 2));
+        String unconfirmed = order("a@example.invalid", Map.of("hall", 1, "table", 150, "qty", 1));
+        String confirmed = order("b@example.invalid", Map.of("hall", 1, "table", 150, "qty", 1));
         given().post("/api/orders/" + confirmed + "/verify").then().statusCode(200);
-        String paid = order("c@example.invalid", Map.of("hall", 1, "table", 1, "seat", 3));
+        String paid = order("c@example.invalid", Map.of("hall", 1, "table", 150, "qty", 1));
         given().post("/api/orders/" + paid + "/verify").then().statusCode(200);
         given().post("/api/admin/orders/" + paid + "/payment").then().statusCode(200);
 
@@ -114,7 +114,7 @@ class PresaleAndDeadlineTest {
         given().get("/api/orders/" + paid).then().body("status", equalTo("paid"));
         // The unconfirmed seated order had already lost its 15-minute hold: also cancelled, seat free.
         given().get("/api/orders/" + unconfirmed).then().body("status", equalTo("cancelled"));
-        given().get("/api/inventory").then().body("occupiedSeats", equalTo(List.of(Map.of("hall", 1, "table", 1, "seat", 3))));
+        given().get("/api/inventory").then().body("occupiedSeats", equalTo(List.of(Map.of("hall", 1, "table", 150, "seat", 3))));
     }
 
     @Test

@@ -7,7 +7,6 @@ import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 import org.acme.ball.entity.Seat;
 import org.acme.ball.entity.SeatStatus;
 import org.acme.ball.entity.TicketOrder;
@@ -16,18 +15,18 @@ import org.acme.ball.entity.TicketOrder;
 public class SeatRepository implements PanacheRepository<Seat> {
 
     /**
-     * The id of the seat at a position. Only the id is read, so no unlocked entity enters the
-     * persistence context before {@link #lockAll} loads it with its row lock.
+     * The ids of all seats at a table (none for an unknown or unsold table). Only the ids are read,
+     * so no unlocked entity enters the persistence context before {@link #lockAll} loads it with its
+     * row lock.
      */
-    public Optional<Long> findIdAt(int hallIndex, int tableNumber, int seatNumber) {
+    public List<Long> findIdsAtTable(int hallIndex, int tableNumber) {
         return getEntityManager().createQuery("""
                 select s.id from Seat s
-                where s.table.hallIndex = :hall and s.table.tableNumber = :table and s.seatNumber = :seat""",
+                where s.table.hallIndex = :hall and s.table.tableNumber = :table order by s.id""",
                 Long.class)
             .setParameter("hall", hallIndex)
             .setParameter("table", tableNumber)
-            .setParameter("seat", seatNumber)
-            .getResultStream().findFirst();
+            .getResultList();
     }
 
     /** Row-locks the given seats in id order (a fixed order, so two bookings cannot deadlock). */
@@ -64,11 +63,5 @@ public class SeatRepository implements PanacheRepository<Seat> {
 
     public List<Seat> findHeldBy(TicketOrder order) {
         return list("heldBy", Sort.by("id"), order);
-    }
-
-    public int maxSeatNumber() {
-        return getEntityManager()
-            .createQuery("select coalesce(max(s.seatNumber), 0) from Seat s", Integer.class)
-            .getSingleResult();
     }
 }

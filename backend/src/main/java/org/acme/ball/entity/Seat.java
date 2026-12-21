@@ -77,6 +77,12 @@ public class Seat extends PanacheEntityBase {
             && !holdToken.equals(clientToken);
     }
 
+    /** Held by this browser session right now. */
+    public boolean isHeldBy(String clientToken, Instant now) {
+        return holdToken != null && holdExpiresAt != null && holdExpiresAt.isAfter(now)
+            && holdToken.equals(clientToken);
+    }
+
     public void hold(String clientToken, Instant until) {
         holdToken = clientToken;
         holdExpiresAt = until;

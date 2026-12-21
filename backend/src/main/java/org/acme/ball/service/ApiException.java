@@ -1,14 +1,15 @@
 package org.acme.ball.service;
 
 import java.util.List;
-import org.acme.ball.dto.SeatDto;
+import org.acme.ball.dto.TableSeatsDto;
 
 /** Business error, mapped to an HTTP status and a {@code {code, message}} body by the API layer. */
 public class ApiException extends RuntimeException {
 
     public final int status;
     public final String code;
-    public final List<SeatDto> seats;
+    /** Tables with too few free seats on a {@code SEAT_TAKEN} conflict, else {@code null}. */
+    public final List<TableSeatsDto> tables;
     /** Seconds for a {@code Retry-After} header, else {@code null}. */
     public Long retryAfterSeconds;
 
@@ -16,11 +17,11 @@ public class ApiException extends RuntimeException {
         this(status, code, message, null);
     }
 
-    public ApiException(int status, String code, String message, List<SeatDto> seats) {
+    public ApiException(int status, String code, String message, List<TableSeatsDto> tables) {
         super(message);
         this.status = status;
         this.code = code;
-        this.seats = seats;
+        this.tables = tables;
     }
 
     public static ApiException badRequest(String code, String message) {

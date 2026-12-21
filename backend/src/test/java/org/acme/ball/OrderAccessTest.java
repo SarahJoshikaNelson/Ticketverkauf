@@ -38,7 +38,7 @@ class OrderAccessTest {
 
     private static ExtractableResponse<Response> place(String token, String mode, String email) {
         Map<String, Object> body = new HashMap<>(Map.of("name", "Käuferin", "email", email, "mode", mode,
-            "type", "standing", "qty", 1, "seats", List.of(), "consent", true, "printed", false));
+            "type", "standing", "qty", 1, "tables", List.of(), "consent", true, "printed", false));
         var req = given().contentType(ContentType.JSON).body(body);
         if (token != null) {
             req = req.header("Authorization", "Bearer " + token);

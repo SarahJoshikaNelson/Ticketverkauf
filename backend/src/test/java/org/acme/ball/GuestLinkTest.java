@@ -67,7 +67,7 @@ class GuestLinkTest {
 
     private static ExtractableResponse<Response> order(String email) {
         return given().contentType(ContentType.JSON).body(Map.of("name", "Oma Huber", "email", email, "mode", "guest",
-                "type", "standing", "qty", 1, "seats", List.of(), "consent", true, "printed", false))
+                "type", "standing", "qty", 1, "tables", List.of(), "consent", true, "printed", false))
             .post("/api/orders").then().statusCode(201).extract();
     }
 

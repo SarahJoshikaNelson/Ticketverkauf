@@ -13,7 +13,7 @@ import { Router } from '@angular/router';
 import { AdminStore } from './core/admin.store';
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from './core/api.service';
 import { BookingStore } from './core/booking.store';
-import { dateTime, money, paymentMethodText, typeLabel } from './core/format';
+import { dateTime, money, paymentMethodText, ticketSummary, typeLabel } from './core/format';
 import { InventoryStore } from './core/inventory.store';
 import { ModalService } from './core/modal.service';
 import { PaymentMethod } from './core/models';
@@ -235,9 +235,9 @@ const RESEND_COOLDOWN_SECONDS = 60;
                   <h3>Ballfotos &amp; Namen</h3>
                   <p>Fotos vom Maturaball der HTL Leonding am 6. März 2026 © {{ photoCredit }}</p>
                   <p>
-                    Der Titel „CARS“ wird ausschließlich typografisch im Automobil-Thema
-                    eingesetzt; es werden keine Filmfiguren, Filmlogos oder Fahrzeugmarken
-                    verwendet. Die finale Titel- und Veranstalterfreigabe steht noch aus.
+                    Der Titel „CARS“ wird ausschließlich typografisch im Automobil-Thema eingesetzt;
+                    es werden keine Filmfiguren, Filmlogos oder Fahrzeugmarken verwendet. Die finale
+                    Titel- und Veranstalterfreigabe steht noch aus.
                   </p>
                 }
               </div>
@@ -251,9 +251,7 @@ const RESEND_COOLDOWN_SECONDS = 60;
                   <dt>Name / E-Mail</dt>
                   <dd>{{ o.name }}<br />{{ o.email }}</dd>
                   <dt>Tickets</dt>
-                  <dd>
-                    {{ o.qty }} × {{ typeLabel(o.type) }} · {{ money(o.amount - o.printFee) }}
-                  </dd>
+                  <dd>{{ ticketSummary(o) }} · {{ money(o.amount - o.printFee) }}</dd>
                   <dt>Gedruckte Ballkarten</dt>
                   <dd>
                     {{
@@ -283,11 +281,11 @@ const RESEND_COOLDOWN_SECONDS = 60;
                   @if (o.seats.length) {
                     <dt>Plätze</dt>
                     <dd>
-                      @for (s of o.seats; track $index) {
+                      @for (label of inventory.seatLabels(o.seats); track $index) {
                         @if (!$first) {
                           <br />
                         }
-                        {{ inventory.seatLabel(s) }}
+                        {{ label }}
                       }
                     </dd>
                   }
@@ -352,9 +350,8 @@ const RESEND_COOLDOWN_SECONDS = 60;
                 <h2 id="modal-title">Zahlung bestätigen?</h2>
                 <p>
                   Bestellung <strong>{{ o.id }}</strong> von <strong>{{ o.name }}</strong> ({{
-                    o.qty
+                    ticketSummary(o)
                   }}
-                  × {{ typeLabel(o.type) }}
                   @if (o.printed) {
                     , inkl. gedruckter Ballkarten
                   }
@@ -437,6 +434,7 @@ export class ModalHostComponent {
   readonly memories = MEMORIES;
   readonly money = money;
   readonly typeLabel = typeLabel;
+  readonly ticketSummary = ticketSummary;
   readonly dateTime = dateTime;
   readonly paymentMethodText = paymentMethodText;
 
@@ -485,7 +483,12 @@ export class ModalHostComponent {
       this.modal.close();
       return;
     }
-    if (this.modal.state()?.kind === 'memory' && !event.altKey && !event.metaKey && !event.ctrlKey) {
+    if (
+      this.modal.state()?.kind === 'memory' &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey
+    ) {
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault();
         this.stepPhoto(event.key === 'ArrowLeft' ? -1 : 1);

@@ -10,7 +10,16 @@ export interface GuestSession {
   expiresAt: string;
 }
 import { clientToken } from './client-token';
-import { AppConfig, CreateOrderRequest, Inventory, Me, Order, PaymentMethod, Seat } from './models';
+import {
+  AdminStats,
+  AppConfig,
+  CreateOrderRequest,
+  Inventory,
+  Me,
+  Order,
+  PaymentMethod,
+  TableSeats,
+} from './models';
 
 /**
  * Relative, so the app always talks to the host it was loaded from: in development the Angular dev
@@ -27,7 +36,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
-    readonly seats: Seat[] = [],
+    /** On `SEAT_TAKEN`: the tables with too few free seats, `qty` = seats still free there. */
+    readonly tables: TableSeats[] = [],
   ) {
     super(message);
   }
@@ -40,7 +50,7 @@ export class ApiError extends Error {
         err.status,
         body.code ?? 'HTTP_' + err.status,
         body.message ?? err.message,
-        body.seats ?? [],
+        body.tables ?? [],
       );
     }
     return new ApiError(0, 'UNKNOWN', String(err));
@@ -83,13 +93,16 @@ export class ApiService {
     );
   }
 
-  /** Holds the seats for this browser session (10 minutes). 409 `SEAT_TAKEN` names the lost seats. */
-  holdSeats(seats: Seat[]): Promise<{ seats: Seat[]; holdExpiresAt: string }> {
+  /**
+   * Holds seats at the chosen tables for this browser session (10 minutes); the server assigns
+   * them. 409 `SEAT_TAKEN` names the tables that are too full.
+   */
+  holdSeats(tables: TableSeats[]): Promise<{ tables: TableSeats[]; holdExpiresAt: string }> {
     return this.call(
       firstValueFrom(
-        this.http.post<{ seats: Seat[]; holdExpiresAt: string }>(`${this.base}/seats/hold`, {
+        this.http.post<{ tables: TableSeats[]; holdExpiresAt: string }>(`${this.base}/seats/hold`, {
           clientToken: clientToken(),
-          seats,
+          tables,
         }),
       ),
     );
@@ -203,6 +216,11 @@ export class ApiService {
   /** URL of a paid ticket's QR code image, by ticket number (`CARS-0001`). */
   ticketQrUrl(orderId: string, ticketNumber: string, token?: string | null): string {
     return `${this.base}/orders/${encodeURIComponent(orderId)}/tickets/${encodeURIComponent(ticketNumber)}/qr${token ? '?t=' + encodeURIComponent(token) : ''}`;
+  }
+
+  /** Paid / outstanding / expected revenue and tickets per category (exact server totals). */
+  adminStats(): Promise<AdminStats> {
+    return this.call(firstValueFrom(this.http.get<AdminStats>(`${this.base}/admin/stats`)));
   }
 
   adminOrders(): Promise<Order[]> {

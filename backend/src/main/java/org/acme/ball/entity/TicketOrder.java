@@ -12,7 +12,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
-import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
@@ -21,7 +20,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A booking. {@code code} is the public booking number (e.g. {@code BALL-1A2B3C4D}); the numeric
+ * A booking of standard tickets ({@link #standingQty}), seats ({@link #seats}) or both at once.
+ * {@code code} is the public booking number (e.g. {@code BALL-1A2B3C4D}); the numeric
  * {@code id} stays internal. {@code seats} keeps the booked positions even after cancellation, while
  * {@link Seat#heldBy} says who holds a seat right now.
  */
@@ -61,12 +61,17 @@ public class TicketOrder extends PanacheEntityBase {
     @Column(nullable = false, length = 20)
     public BookingMode mode;
 
-    @ManyToOne(optional = false)
-    @JoinColumn(name = "category_id")
-    public TicketCategory category;
-
+    /** All tickets of the order: {@link #standingQty} + {@link #seatedQty}. */
     @Column(nullable = false)
     public int qty;
+
+    /** Standard tickets (admission without a seat). */
+    @Column(name = "standing_qty", nullable = false)
+    public int standingQty;
+
+    /** Seat tickets, one per entry of {@link #seats}. */
+    @Column(name = "seated_qty", nullable = false)
+    public int seatedQty;
 
     /** Total in euros: ticket prices (regular and student) plus {@link #printFee}, fixed when the order is placed. */
     @Column(nullable = false, precision = 10, scale = 2)
@@ -111,11 +116,18 @@ public class TicketOrder extends PanacheEntityBase {
     public String keycloakSubject;
 
 
-    /** Regular price per ticket when the order was placed. */
-    @Column(name = "unit_price", nullable = false, precision = 10, scale = 2)
-    public BigDecimal unitPrice;
+    /** Regular price per standard ticket when the order was placed; {@code null} without standard tickets. */
+    @Column(name = "standing_unit_price", precision = 10, scale = 2)
+    public BigDecimal standingUnitPrice;
 
-    /** Tickets at the student price (0 or 1; at most one per Keycloak account across active orders). */
+    /** Price per seat ticket when the order was placed; {@code null} without seats. */
+    @Column(name = "seated_unit_price", precision = 10, scale = 2)
+    public BigDecimal seatedUnitPrice;
+
+    /**
+     * Standard tickets at the student price (0 or 1, counted in {@link #standingQty}; at most one per
+     * Keycloak account across active orders).
+     */
     @Column(name = "student_tickets", nullable = false)
     public int studentTickets;
 
@@ -129,7 +141,7 @@ public class TicketOrder extends PanacheEntityBase {
     @OrderBy("id")
     public List<Seat> seats = new ArrayList<>();
 
-    public TicketType type() {
-        return category.type;
+    public boolean hasSeats() {
+        return seatedQty > 0;
     }
 }

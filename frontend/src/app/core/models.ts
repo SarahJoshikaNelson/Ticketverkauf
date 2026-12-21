@@ -3,11 +3,18 @@ export type OrderStatus = 'email' | 'payment' | 'paid' | 'cancelled';
 export type BookingMode = 'guest' | 'student';
 export type PaymentMethod = 'transfer' | 'cash';
 
-/** `hall` is 0-based, `table` and `seat` are 1-based. */
+/** A seat assigned by the server. `hall` is 0-based, `table` is the venue's table number. */
 export interface Seat {
   hall: number;
   table: number;
   seat: number;
+}
+
+/** A number of seats at one table. Guests choose tables and counts; the server assigns the seats. */
+export interface TableSeats {
+  hall: number;
+  table: number;
+  qty: number;
 }
 
 export interface Order {
@@ -15,8 +22,11 @@ export interface Order {
   name: string;
   email: string;
   mode: BookingMode;
-  type: TicketType;
+  /** All tickets: `standingQty` + `seatedQty` (one order may contain both kinds). */
   qty: number;
+  standingQty: number;
+  /** One seat ticket per entry of `seats`. */
+  seatedQty: number;
   seats: Seat[];
   /** Printed tickets to pick up, in addition to the digital ones. */
   printed: boolean;
@@ -33,8 +43,10 @@ export interface Order {
   payment?: Payment;
   /** Secret that lets this browser (and the e-mail links) open the order again. */
   accessToken?: string;
-  /** Regular price per ticket; `studentTickets` of them at `studentUnitPrice` (HTL student). */
-  unitPrice: number;
+  /** Price per standard ticket (absent without standard tickets); `studentTickets` of them at `studentUnitPrice`. */
+  standingUnitPrice?: number;
+  /** Price per seat ticket (absent without seats). */
+  seatedUnitPrice?: number;
   studentTickets: number;
   studentUnitPrice?: number;
   /** End of the payment deadline (ISO) while the order is unpaid (status `email`/`payment`). */
@@ -85,6 +97,44 @@ export interface Me {
   canBuyStudentTicket: boolean;
 }
 
+/**
+ * Finance overview from `GET admin/stats` (all euros computed by the server). `pendingRevenue` =
+ * status `payment` (invoice sent, money outstanding); `expectedRevenue` = paid + pending;
+ * `unconfirmedRevenue` = status `email` (not part of the expected revenue). Cancelled orders count nowhere.
+ */
+export interface AdminStats {
+  paidRevenue: number;
+  pendingRevenue: number;
+  expectedRevenue: number;
+  unconfirmedRevenue: number;
+  ordersPaid: number;
+  ordersAwaitingPayment: number;
+  ordersUnconfirmed: number;
+  ordersCancelled: number;
+  categories: AdminCategoryStats[];
+  printed: {
+    fee: number;
+    tickets: number;
+    paidTickets: number;
+    paidRevenue: number;
+    pendingRevenue: number;
+  };
+}
+
+export interface AdminCategoryStats {
+  type: TicketType;
+  name: string;
+  unitPrice: number;
+  capacity: number;
+  /** Tickets by order status. */
+  paid: number;
+  awaitingPayment: number;
+  unconfirmed: number;
+  free: number;
+  paidRevenue: number;
+  pendingRevenue: number;
+}
+
 export interface Payment {
   iban: string;
   bic: string;
@@ -99,13 +149,31 @@ export interface Payment {
   epcQrPayload: string;
 }
 
+/**
+ * A table in a hall plan. `x`/`y` is its centre in seat widths, `rotation` is clockwise in degrees,
+ * `top`…`left` are the seats per side, numbered clockwise from the top-left. Tables that are not
+ * `sellable` (e.g. the teachers' table) cannot be booked.
+ */
+export interface TableLayout {
+  hall: number;
+  number: number;
+  label: string | null;
+  sellable: boolean;
+  x: number;
+  y: number;
+  rotation: number;
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface Inventory {
   halls: string[];
   /** Regular prices plus `standingStudent`: one standard ticket per HTL account. */
   prices: Record<TicketType, number> & { standingStudent: number };
   standingCapacity: number;
-  tablesPerHall: number;
-  seatsPerTable: number;
+  tables: TableLayout[];
   maxPerOrder: number;
   /** Tickets held by all non-cancelled standing orders, verified or not. */
   standingReserved: number;
@@ -124,10 +192,12 @@ export interface User {
   accountType?: 'htl' | 'guest';
 }
 
+/** The booking in progress: standard tickets and seats can be combined in one order. */
 export interface Draft {
-  type: TicketType;
-  qty: number;
-  seats: Seat[];
+  /** Standard tickets (0 when only seats are wanted). */
+  standingQty: number;
+  /** Chosen seats as a count per table (possibly in several halls); the server assigns them. */
+  tables: TableSeats[];
   hall: number;
   mode: BookingMode;
   name: string;
@@ -143,9 +213,9 @@ export interface CreateOrderRequest {
   name: string;
   email: string;
   mode: BookingMode;
-  type: TicketType;
-  qty: number;
-  seats: Seat[];
+  /** Standard tickets; together with the seats in `tables` at least 1 and at most `maxPerOrder` tickets. */
+  standingQty: number;
+  tables: TableSeats[];
   consent: boolean;
   printed: boolean;
   /** Browser session holding the seats (`POST seats/hold`); its hold becomes the reservation. */

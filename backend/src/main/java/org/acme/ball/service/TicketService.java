@@ -13,6 +13,7 @@ import org.acme.ball.entity.Seat;
 import org.acme.ball.entity.Ticket;
 import org.acme.ball.entity.TicketCounter;
 import org.acme.ball.entity.TicketOrder;
+import org.acme.ball.entity.TicketType;
 import org.acme.ball.repository.TicketRepository;
 
 /**
@@ -54,8 +55,10 @@ public class TicketService {
             t.qrToken = UUID.randomUUID().toString();
             t.order = order;
             t.position = i + 1;
-            t.category = order.type();
-            t.seat = i < order.seats.size() ? order.seats.get(i) : null;
+            // Seat tickets first (one per booked seat), then the standard tickets of a mixed order.
+            boolean seated = i < order.seatedQty && i < order.seats.size();
+            t.category = seated ? TicketType.SEATED : TicketType.STANDING;
+            t.seat = seated ? order.seats.get(i) : null;
             t.printedTicket = order.printed;
             repo.persist(t);
             issued.add(t);
@@ -88,7 +91,8 @@ public class TicketService {
             t.seat == null ? null : label(t.seat), t.printedTicket);
     }
 
+    /** Hall and table of a seat; seats are assigned by the server, so the seat number is not shown. */
     public static String label(Seat seat) {
-        return "%s · Tisch %d · Platz %d".formatted(seat.table.hallName, seat.table.tableNumber, seat.seatNumber);
+        return "%s · Tisch %d".formatted(seat.table.hallName, seat.table.tableNumber);
     }
 }

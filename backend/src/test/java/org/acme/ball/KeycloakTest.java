@@ -52,7 +52,7 @@ class KeycloakTest {
 
     private static Map<String, Object> standing(int qty, String mode, boolean discount) {
         Map<String, Object> body = new HashMap<>(Map.of("name", "Schüler Test", "email", "anders@example.invalid",
-            "mode", mode, "type", "standing", "qty", qty, "seats", List.of(), "consent", true, "printed", false));
+            "mode", mode, "type", "standing", "qty", qty, "tables", List.of(), "consent", true, "printed", false));
         body.put("studentDiscount", discount);
         return body;
     }
@@ -143,7 +143,7 @@ class KeycloakTest {
         // 1 × 23 € + 2 × 25 € = 73 €, priced by the server; the account's e-mail address is used
         String first = order(anna, standing(3, "student", true)).statusCode(201)
             .body("amount", euros(73)).body("studentTickets", equalTo(1))
-            .body("unitPrice", euros(25)).body("studentUnitPrice", euros(23))
+            .body("standingUnitPrice", euros(25)).body("studentUnitPrice", euros(23))
             .body("email", equalTo("if220001@htl-leonding.ac.at")).body("mode", equalTo("student"))
             .extract().path("id");
         given().header("Authorization", "Bearer " + anna).get("/api/me").then()
@@ -176,10 +176,26 @@ class KeycloakTest {
         order(null, standing(1, "student", false)).statusCode(401).body("code", equalTo("LOGIN_REQUIRED"));
         Map<String, Object> seated = new HashMap<>(standing(1, "student", true));
         seated.put("type", "seated");
-        seated.put("seats", List.of(Map.of("hall", 0, "table", 1, "seat", 1)));
+        seated.put("tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1)));
         order(AdminAuth.token("if220003"), seated).statusCode(400).body("code", equalTo("DISCOUNT_NOT_AVAILABLE"));
         // Guests pay the regular price
         order(null, standing(2, "guest", false)).statusCode(201).body("amount", euros(50));
+    }
+
+    @Test
+    void theDiscountWorksInAMixedOrderForOneStandardTicket() {
+        Map<String, Object> mixed = new HashMap<>(standing(0, "student", true));
+        mixed.remove("type");
+        mixed.remove("qty");
+        mixed.put("standingQty", 2);
+        mixed.put("tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1)));
+        // 1 × 23 (student) + 1 × 25 + 1 × 45
+        order(AdminAuth.token("if220004"), mixed).statusCode(201).body("amount", euros(93))
+            .body("studentTickets", equalTo(1)).body("standingQty", equalTo(2)).body("seatedQty", equalTo(1));
+        // Seats only: no standard ticket to discount
+        mixed.put("standingQty", 0);
+        mixed.put("tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1)));
+        order(AdminAuth.token("if220005"), mixed).statusCode(400).body("code", equalTo("DISCOUNT_NOT_AVAILABLE"));
     }
 
     @Test

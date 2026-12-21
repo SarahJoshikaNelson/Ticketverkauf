@@ -5,10 +5,11 @@ import jakarta.transaction.Transactional;
 import java.time.Instant;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.InventoryDto;
+import org.acme.ball.dto.TableDto;
+import org.acme.ball.entity.BallTable;
 import org.acme.ball.entity.TicketCategory;
 import org.acme.ball.entity.TicketType;
 import org.acme.ball.repository.BallTableRepository;
-import org.acme.ball.repository.SeatRepository;
 import org.acme.ball.repository.TicketCategoryRepository;
 import org.acme.ball.repository.TicketOrderRepository;
 
@@ -18,18 +19,16 @@ public class InventoryService {
 
     private final TicketCategoryRepository categories;
     private final BallTableRepository tables;
-    private final SeatRepository seatRepository;
     private final TicketOrderRepository orders;
     private final SeatService seats;
     private final BallConfig config;
     private final PricingService pricing;
 
     public InventoryService(TicketCategoryRepository categories, BallTableRepository tables,
-                            SeatRepository seatRepository, TicketOrderRepository orders, SeatService seats,
-                            BallConfig config, PricingService pricing) {
+                            TicketOrderRepository orders, SeatService seats, BallConfig config,
+                            PricingService pricing) {
         this.categories = categories;
         this.tables = tables;
-        this.seatRepository = seatRepository;
         this.orders = orders;
         this.seats = seats;
         this.config = config;
@@ -42,8 +41,13 @@ public class InventoryService {
         TicketCategory seated = category(TicketType.SEATED);
         return new InventoryDto(tables.hallNames(),
             new InventoryDto.Prices(pricing.regular(TicketType.STANDING), pricing.regular(TicketType.SEATED), pricing.student()),
-            standing.quota, tables.maxTableNumber(), seatRepository.maxSeatNumber(), config.maxPerOrder(),
+            standing.quota, tables.layout().stream().map(InventoryService::toDto).toList(), config.maxPerOrder(),
             orders.activeQuantity(TicketType.STANDING), seats.occupied(Instant.now(), clientToken), config.printedTicketFee());
+    }
+
+    private static TableDto toDto(BallTable t) {
+        return new TableDto(t.hallIndex, t.tableNumber, t.label, t.sellable, t.posX, t.posY, t.rotation,
+            t.seatsTop, t.seatsRight, t.seatsBottom, t.seatsLeft);
     }
 
     private TicketCategory category(TicketType type) {

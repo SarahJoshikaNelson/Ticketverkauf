@@ -1,7 +1,7 @@
 import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { ApiService } from '../core/api.service';
 import { ConfigStore } from '../core/config.store';
-import { dateOnly, money, typeLabel } from '../core/format';
+import { dateOnly, money, seatsByTable, tableGroups, typeLabel } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { Order } from '../core/models';
 import { ToastService } from '../core/toast.service';
@@ -34,7 +34,7 @@ export interface OrderResult {
             <h1 style="margin-top:17px">{{ headline() }}</h1>
             <p class="small muted">
               @switch (o.status) {
-                @case ('email') {Wir haben dir eine E-Mail an <strong>{{ o.email }}</strong> geschickt. Klicke darin auf „Ja, Reservierung verbindlich bestätigen“ – danach bekommst du deine Rechnung.@if (o.type === 'seated') { Deine Sitzplätze bleiben bis dahin kurz für dich reserviert.}}
+                @case ('email') {Wir haben dir eine E-Mail an <strong>{{ o.email }}</strong> geschickt. Klicke darin auf „Ja, Reservierung verbindlich bestätigen“ – danach bekommst du deine Rechnung.@if (o.seatedQty > 0) { Deine Sitzplätze bleiben bis dahin kurz für dich reserviert.}}
                 @case ('paid') {Deine Zahlung ist eingegangen. Deine Eintrittskarten haben wir an <strong>{{ o.email }}</strong> geschickt – du findest sie auch hier.}
                 @case ('cancelled') {Diese Reservierung ist storniert. Ihre Plätze wurden wieder freigegeben.}
                 @default {Deine Rechnung mit den Überweisungsdaten haben wir an <strong>{{ o.email }}</strong> geschickt. Sobald deine Zahlung eingegangen ist, bekommst du deine Eintrittskarten.}
@@ -68,19 +68,35 @@ export interface OrderResult {
           <aside class="summary">
             <span class="eyebrow">Deine Reservierung</span>
             <h2 class="mono">{{ o.id }}</h2>
-            @if (o.studentTickets) {
-              <div class="summary-row"><span>{{ o.studentTickets }} × HTL-Schüler-Ticket</span><span>{{ money(o.studentUnitPrice! * o.studentTickets) }}</span></div>
+            <div class="cart">
+            @if (o.standingQty > 0) {
+              <div class="cart-group">
+                <div class="cart-row cart-head"><span class="cart-label">{{ typeLabel('standing') }}</span><span class="cart-count">{{ o.standingQty }} ×</span></div>
+                @if (o.studentTickets) {
+                  <div class="cart-row"><span class="cart-label">{{ o.studentTickets }} × HTL-Schülerpreis</span><span class="cart-price">{{ money(o.studentUnitPrice! * o.studentTickets) }}</span></div>
+                }
+                @if (o.standingQty - o.studentTickets > 0) {
+                  <div class="cart-row"><span class="cart-label">{{ o.standingQty - o.studentTickets }} × {{ money(o.standingUnitPrice!) }}</span><span class="cart-price">{{ money(o.standingUnitPrice! * (o.standingQty - o.studentTickets)) }}</span></div>
+                }
+              </div>
             }
-            @if (o.qty - o.studentTickets > 0) {
-              <div class="summary-row"><span>{{ o.qty - o.studentTickets }} × {{ typeLabel(o.type) }}</span><span>{{ money(o.unitPrice * (o.qty - o.studentTickets)) }}</span></div>
-            }
-            @for (s of o.seats; track $index) {
-              <div class="summary-row"><span>{{ inventory.seatLabel(s) }}</span></div>
+            @if (o.seatedQty > 0) {
+              <div class="cart-group">
+                <div class="cart-row cart-head"><span class="cart-label">{{ typeLabel('seated') }}</span><span class="cart-count">{{ o.seatedQty }} ×</span></div>
+                @for (g of tableGroups(seatsByTable(o.seats), inventory.halls()); track g.hall) {
+                  <span class="cart-sub">{{ g.hall }}</span>
+                  @for (t of g.tables; track t.table) {
+                    <div class="cart-row"><span class="cart-label">Tisch {{ t.table }} · {{ t.qty }} {{ t.qty === 1 ? 'Platz' : 'Plätze' }}</span><span class="cart-price">{{ money(o.seatedUnitPrice! * t.qty) }}</span></div>
+                  }
+                }
+              </div>
             }
             @if (o.printed) {
-              <div class="summary-row"><span>{{ o.qty }} × gedruckte Ballkarte</span><span>{{ money(o.printFee) }}</span></div>
+              <div class="cart-group">
+                <div class="cart-row"><span class="cart-label">{{ o.qty }} × gedruckte Ballkarte</span><span class="cart-price">{{ money(o.printFee) }}</span></div>
+              </div>
             }
-            <div class="summary-row"><span>Ticketausgabe</span><span>{{ o.printed ? 'Digital + gedruckt' : 'Nur digital' }}</span></div>
+            </div>
             <div class="summary-total"><span>Gesamt</span><strong>{{ money(o.amount) }}</strong></div>
             <p>Bestellnummer {{ o.id }} · Bitte bei Fragen angeben.</p>
           </aside>
@@ -114,6 +130,8 @@ export class OrderPage {
   });
   readonly money = money;
   readonly typeLabel = typeLabel;
+  readonly seatsByTable = seatsByTable;
+  readonly tableGroups = tableGroups;
   readonly dateOnly = dateOnly;
   readonly config = inject(ConfigStore);
 

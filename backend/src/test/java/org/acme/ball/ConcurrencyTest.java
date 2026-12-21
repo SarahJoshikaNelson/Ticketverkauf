@@ -120,18 +120,19 @@ class ConcurrencyTest {
         }
     }
 
-    private static Map<String, Object> seated(String email, List<Map<String, Integer>> seats) {
+    private static Map<String, Object> seated(String email, List<Map<String, Integer>> tables) {
         return Map.of("name", "Gast", "email", email, "mode", "guest", "type", "seated", "qty", 0,
-            "seats", seats, "consent", true, "printed", false);
+            "tables", tables, "consent", true, "printed", false);
     }
 
     private static Map<String, Object> standing(String email, int qty) {
         return Map.of("name", "Gast", "email", email, "mode", "guest", "type", "standing", "qty", qty,
-            "seats", List.of(), "consent", true, "printed", false);
+            "tables", List.of(), "consent", true, "printed", false);
     }
 
-    private static Map<String, Integer> seat(int hall, int table, int seat) {
-        return Map.of("hall", hall, "table", table, "seat", seat);
+    /** {@code qty} seats at a table; the server assigns the seats. */
+    private static Map<String, Integer> table(int hall, int table, int qty) {
+        return Map.of("hall", hall, "table", table, "qty", qty);
     }
 
     private static long count(List<Result> results, int status) {
@@ -150,11 +151,12 @@ class ConcurrencyTest {
     // ---- tests --------------------------------------------------------------------------------
 
     @Test
-    void tenGuestsRaceForTheSameSeatAndExactlyOneWins() throws Exception {
+    void tenGuestsRaceForTheSameTableAndExactlyOneWins() throws Exception {
+        // Table 5 in the Bildersaal has 4 seats; everyone wants all of them.
         List<Callable<Result>> tasks = new ArrayList<>();
         for (int i = 0; i < THREADS; i++) {
             String email = "platz" + i + "@example.invalid";
-            tasks.add(() -> post("/api/orders", seated(email, List.of(seat(0, 2, 5))), null, false));
+            tasks.add(() -> post("/api/orders", seated(email, List.of(table(0, 5, 4))), null, false));
         }
         List<Result> results = race(tasks);
 
@@ -163,19 +165,20 @@ class ConcurrencyTest {
         assertEquals(THREADS - 1, count(results, 409));
         results.stream().filter(r -> r.status() == 409).forEach(r -> {
             assertEquals("SEAT_TAKEN", r.code());
-            assertEquals(1, r.body().path("seats").size());
-            assertEquals(5, r.body().path("seats").get(0).path("seat").asInt());
+            assertEquals(1, r.body().path("tables").size());
+            assertEquals(5, r.body().path("tables").get(0).path("table").asInt());
+            assertEquals(0, r.body().path("tables").get(0).path("qty").asInt(), "no seat left at the table");
         });
         assertEquals(1, adminOrderCount());
-        given().get("/api/inventory").then().body("occupiedSeats", hasSize(1));
+        given().get("/api/inventory").then().body("occupiedSeats", hasSize(4));
     }
 
     @Test
-    void tenBrowsersHoldTheSameSeatAndExactlyOneGetsIt() throws Exception {
+    void tenBrowsersHoldTheSameTableAndExactlyOneGetsIt() throws Exception {
         List<Callable<Result>> tasks = new ArrayList<>();
         for (int i = 0; i < THREADS; i++) {
             String client = "browser-%02d-0000-0000-000000000000".formatted(i);
-            tasks.add(() -> post("/api/seats/hold", Map.of("clientToken", client, "seats", List.of(seat(0, 4, 8))),
+            tasks.add(() -> post("/api/seats/hold", Map.of("clientToken", client, "tables", List.of(table(0, 14, 4))),
                 null, false));
         }
         List<Result> results = race(tasks);
@@ -183,17 +186,17 @@ class ConcurrencyTest {
         assertNoServerErrors(results);
         assertEquals(1, count(results, 200), "exactly one hold wins");
         assertEquals(THREADS - 1, results.stream().filter(r -> "SEAT_TAKEN".equals(r.code())).count());
-        given().get("/api/inventory").then().body("occupiedSeats", hasSize(1));
+        given().get("/api/inventory").then().body("occupiedSeats", hasSize(4));
     }
 
     @Test
-    void overlappingSeatsPickedInOppositeOrderNeverDeadlock() throws Exception {
+    void overlappingTablesPickedInOppositeOrderNeverDeadlock() throws Exception {
         List<Callable<Result>> tasks = new ArrayList<>();
         for (int i = 0; i < THREADS; i++) {
             String email = "paar" + i + "@example.invalid";
-            // {Platz 3, Platz 4} against {Platz 4, Platz 3}
+            // {Tisch 5, Tisch 14} against {Tisch 14, Tisch 5}, 3 of 4 seats each: only one fits
             List<Map<String, Integer>> pair = i % 2 == 0
-                ? List.of(seat(1, 3, 3), seat(1, 3, 4)) : List.of(seat(1, 3, 4), seat(1, 3, 3));
+                ? List.of(table(0, 5, 3), table(0, 14, 3)) : List.of(table(0, 14, 3), table(0, 5, 3));
             tasks.add(() -> post("/api/orders", seated(email, pair), null, false));
         }
         long started = System.nanoTime();
@@ -204,7 +207,7 @@ class ConcurrencyTest {
         assertEquals(1, count(results, 201));
         assertEquals(THREADS - 1, results.stream().filter(r -> "SEAT_TAKEN".equals(r.code())).count());
         assertTrue(millis < 8_000, "finished in " + millis + " ms, below the 10 s lock timeout (no deadlock wait)");
-        given().get("/api/inventory").then().body("occupiedSeats", hasSize(2));
+        given().get("/api/inventory").then().body("occupiedSeats", hasSize(6));
     }
 
     @Test
@@ -228,8 +231,42 @@ class ConcurrencyTest {
     }
 
     @Test
+    void mixedOrdersRacingSeatOrdersStandingOrdersAndCancelsNeverDeadlockOrOversell() throws Exception {
+        // Mixed orders lock STANDING then SEATED; seat orders and cancels lock only SEATED, standing
+        // orders only STANDING. Everything at once must finish cleanly with exactly one winner of
+        // table 14 (4 seats, everyone wants all of them); the cancelled order sits at another table.
+        String toCancel = post("/api/orders", seated("storno@example.invalid", List.of(table(0, 5, 1))), null, false)
+            .body().path("id").asText();
+        List<Callable<Result>> tasks = new ArrayList<>();
+        for (int i = 0; i < THREADS; i++) {
+            String email = "mix" + i + "@example.invalid";
+            tasks.add(switch (i % 3) {
+                case 0 -> () -> post("/api/orders", Map.of("name", "Gast", "email", email, "mode", "guest",
+                    "standingQty", 2, "tables", List.of(table(0, 14, 4)), "consent", true, "printed", false), null, false);
+                case 1 -> () -> post("/api/orders", seated(email, List.of(table(0, 14, 4))), null, false);
+                default -> () -> post("/api/orders", standing(email, 1), null, false);
+            });
+        }
+        tasks.add(() -> post("/api/admin/orders/" + toCancel + "/cancel", null, null, true));
+        long start = System.nanoTime();
+        List<Result> results = race(tasks);
+        long millis = (System.nanoTime() - start) / 1_000_000;
+
+        assertNoServerErrors(results);
+        // One order wins table 14; mixed orders that lose it book no standard tickets either.
+        long seatWinners = results.subList(0, THREADS).stream()
+            .filter(r -> r.status() == 201 && r.body().path("seatedQty").asInt() == 4).count();
+        assertEquals(1, seatWinners);
+        long standingTickets = results.subList(0, THREADS).stream().filter(r -> r.status() == 201)
+            .mapToLong(r -> r.body().path("standingQty").asLong()).sum();
+        given().get("/api/inventory").then().body("occupiedSeats", hasSize(4))
+            .body("standingReserved", org.hamcrest.Matchers.equalTo((int) standingTickets));
+        assertTrue(millis < 8_000, "finished in " + millis + " ms, below the 10 s lock timeout (no deadlock wait)");
+    }
+
+    @Test
     void identicalRequestsWithOneIdempotencyKeyBookOnce() throws Exception {
-        Map<String, Object> body = seated("doppelklick@example.invalid", List.of(seat(2, 1, 1), seat(2, 1, 2)));
+        Map<String, Object> body = seated("doppelklick@example.invalid", List.of(table(2, 200, 2)));
         List<Callable<Result>> tasks = new ArrayList<>();
         for (int i = 0; i < THREADS; i++) {
             tasks.add(() -> post("/api/orders", body, "doppelklick-key-1", false));
@@ -250,7 +287,7 @@ class ConcurrencyTest {
         List<String> ids = new ArrayList<>();
         Map<String, String> tokens = new java.util.HashMap<>();
         for (int i = 0; i < 6; i++) {
-            Result r = post("/api/orders", seated("mix" + i + "@example.invalid", List.of(seat(0, 1, i + 1))), null, false);
+            Result r = post("/api/orders", seated("mix" + i + "@example.invalid", List.of(table(0, 2, 1))), null, false);
             assertEquals(201, r.status(), r.body().toString());
             ids.add(r.body().path("id").asText());
             tokens.put(r.body().path("id").asText(), r.body().path("accessToken").asText());
