@@ -18,6 +18,10 @@ import {
   Me,
   Order,
   PaymentMethod,
+  PresaleInviteResult,
+  PresaleToken,
+  PresaleValidation,
+  SaleMode,
   TableSeats,
 } from './models';
 
@@ -97,14 +101,56 @@ export class ApiService {
    * Holds seats at the chosen tables for this browser session (10 minutes); the server assigns
    * them. 409 `SEAT_TAKEN` names the tables that are too full.
    */
-  holdSeats(tables: TableSeats[]): Promise<{ tables: TableSeats[]; holdExpiresAt: string }> {
+  holdSeats(
+    tables: TableSeats[],
+    presaleToken?: string | null,
+  ): Promise<{ tables: TableSeats[]; holdExpiresAt: string }> {
     return this.call(
       firstValueFrom(
         this.http.post<{ tables: TableSeats[]; holdExpiresAt: string }>(`${this.base}/seats/hold`, {
           clientToken: clientToken(),
           tables,
+          ...(presaleToken ? { presaleToken } : {}),
         }),
       ),
+    );
+  }
+
+  /** Checks a presale invite link without using it up. */
+  validatePresale(token: string): Promise<PresaleValidation> {
+    return this.call(
+      firstValueFrom(
+        this.http.get<PresaleValidation>(`${this.base}/presale/validate`, { params: { token } }),
+      ),
+    );
+  }
+
+  adminSaleMode(): Promise<SaleMode> {
+    return this.call(
+      firstValueFrom(this.http.get<{ mode: SaleMode }>(`${this.base}/admin/presale/mode`)),
+    ).then((r) => r.mode);
+  }
+
+  setSaleMode(mode: SaleMode): Promise<SaleMode> {
+    return this.call(
+      firstValueFrom(
+        this.http.put<{ mode: SaleMode }>(`${this.base}/admin/presale/mode`, { mode }),
+      ),
+    ).then((r) => r.mode);
+  }
+
+  /** E-mails a one-time presale link to every address in `text` (one per line; CSV works too). */
+  sendPresaleInvites(text: string): Promise<PresaleInviteResult[]> {
+    return this.call(
+      firstValueFrom(
+        this.http.post<PresaleInviteResult[]>(`${this.base}/admin/presale/invite`, { text }),
+      ),
+    );
+  }
+
+  presaleTokens(): Promise<PresaleToken[]> {
+    return this.call(
+      firstValueFrom(this.http.get<PresaleToken[]>(`${this.base}/admin/presale/tokens`)),
     );
   }
 

@@ -1579,3 +1579,60 @@ button.admin-alert.quiet:hover {
 .order-dates .paid-on {
   color: #2b632c;
 }
+
+/* Maturanten presale: admin tab and the locked booking page */
+.presale-grid {
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+.presale-grid .card-title {
+  width: 100%;
+}
+.presale-grid .view-tabs {
+  margin: 0 0 14px;
+}
+.presale-grid .tool-text {
+  flex: none;
+}
+.presale-invite {
+  width: 100%;
+}
+.presale-invite .field {
+  margin-top: 0;
+}
+.presale-invite textarea {
+  width: 100%;
+  min-height: 132px;
+  resize: vertical;
+  border: 1px solid #d9c9cd;
+  padding: 12px 14px;
+  border-radius: 3px;
+  color: var(--primary);
+  background: white;
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.presale-invite-result {
+  margin: 16px 0 6px;
+}
+.presale-invite-problems {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.8rem;
+  color: var(--red);
+}
+.presale-tokens .table-toolbar span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.presale-tokens .badge {
+  font-variant-numeric: tabular-nums;
+}
+.presale-locked {
+  margin-bottom: 70px;
+  line-height: 1.7;
+}
+.presale-locked .text-link {
+  display: inline-block;
+  margin-top: 12px;
+}

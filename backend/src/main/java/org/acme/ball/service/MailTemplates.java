@@ -279,6 +279,38 @@ public class MailTemplates {
             text, List.of());
     }
 
+    // ---- Presale invite (Maturantinnen und Maturanten) ---------------------------------------------
+
+    public static final String PRESALE_SUBJECT = "Dein exklusiver Presale-Link – Maturaball HTL Leonding";
+
+    /** The shop with the presale token: {@code <public url>/#tickets?presale=<token>}. */
+    public String presaleLink(String token) {
+        return link("tickets?presale=" + enc(token));
+    }
+
+    public Content presaleInvite(String token) {
+        String link = presaleLink(token);
+        String html = card(badge()
+            + h1("Dein Presale ist da.")
+            + p("Als Maturantin oder Maturant kannst du dir deine Tickets und Sitzplätze für den Maturaball "
+                + "schon jetzt sichern – bevor der allgemeine Verkauf startet.")
+            + button(link, "Jetzt Tickets sichern")
+            + muted("Der Link ist persönlich und gilt für <b>eine</b> Bestellung (bis zu " + config.maxPerOrder()
+                + " Tickets). Bitte nicht weitergeben.", "0 0 6px")
+            + muted("Button funktioniert nicht? <a href=\"" + esc(link) + "\" style=\"color:" + MUTED
+                + ";word-break:break-all\">" + esc(link) + "</a>", "0"));
+        String text = "Dein Presale ist da.\n\n"
+            + "Als Maturantin oder Maturant kannst du dir deine Tickets und Sitzplätze für den Maturaball\n"
+            + "schon jetzt sichern – bevor der allgemeine Verkauf startet.\n\n"
+            + "Jetzt Tickets sichern:\n" + link + "\n\n"
+            + "Der Link ist persönlich und gilt für eine Bestellung (bis zu " + config.maxPerOrder()
+            + " Tickets). Bitte nicht weitergeben.\n"
+            + textFooter();
+        return new Content(PRESALE_SUBJECT,
+            layout("Dein Presale-Link", "Sichere dir deine Maturaball-Tickets vor allen anderen.", List.of(html)),
+            text, List.of());
+    }
+
     // ---- content helpers --------------------------------------------------------------------------
 
     static final String STANDING_NAME = "Standard-Ticket";

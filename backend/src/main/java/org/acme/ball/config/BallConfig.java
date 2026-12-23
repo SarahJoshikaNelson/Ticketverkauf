@@ -68,6 +68,15 @@ public interface BallConfig {
     }
 
 
+    /** Sale mode at start ({@code SALE_MODE}); the admin panel can switch it at runtime. */
+    Sale sale();
+
+    interface Sale {
+        /** {@code COMING_SOON}, {@code PRESALE} (only with a presale invite link) or {@code PUBLIC}. */
+        @WithDefault("PRESALE")
+        String mode();
+    }
+
     /** Maximum number of tickets (or seats) in one order. */
     @WithDefault("6")
     int maxPerOrder();

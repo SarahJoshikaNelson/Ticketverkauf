@@ -54,6 +54,13 @@ public class MailService {
         delivery.send(email, content);
     }
 
+    /** Presale invite for a Maturant:in: the one-time link to the ticket shop (no order attached). */
+    public void sendPresaleInvite(String email, String token) {
+        MailTemplates.Content content = templates.presaleInvite(token);
+        log(MailKind.PRESALE_INVITE, content.subject(), email, null);
+        delivery.send(email, content);
+    }
+
     private SentMail log(MailKind kind, String subject, String email, TicketOrder order) {
         SentMail mail = new SentMail();
         mail.kind = kind;

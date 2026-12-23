@@ -1,4 +1,6 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Location } from '@angular/common';
+import { ActivatedRoute } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { BookingStore } from '../core/booking.store';
 import { ConfigStore } from '../core/config.store';
@@ -7,6 +9,7 @@ import { HALL_OUTLINES } from '../core/hall-outlines';
 import { InventoryStore, seatCount } from '../core/inventory.store';
 import { TableLayout } from '../core/models';
 import { ModalService } from '../core/modal.service';
+import { PresaleStore } from '../core/presale.store';
 import { SessionService } from '../core/session.service';
 import { FooterComponent } from '../layout/footer.component';
 import { HeaderComponent } from '../layout/header.component';
@@ -153,6 +156,28 @@ const PHONE = '(max-width: 650px)';
           </button>
         </div>
       </main>
+    } @else if (presale.locked()) {
+      <main class="container" id="main">
+        <div class="page-head">
+          <span class="eyebrow">{{
+            config.saleMode() === 'PRESALE' ? 'Maturanten-Presale' : 'Ticketverkauf'
+          }}</span>
+          <h1>Bald geht's <span class="serif">los.</span></h1>
+          <p class="presale-locked-message">{{ presale.lockedMessage() }}</p>
+          @if (presale.linkError(); as err) {
+            <div class="notice presale-notice presale-link-error" role="alert">
+              <svg ballIcon="info"></svg> {{ err }}
+            </div>
+          }
+        </div>
+        <div class="empty presale-locked">
+          @if (config.saleMode() === 'PRESALE') {
+            Du bist Maturantin oder Maturant? Öffne den persönlichen Presale-Link aus deiner
+            Einladungs-E-Mail, um deine Tickets zu sichern.<br />
+          }
+          <a href="#home" class="text-link">Zur Startseite</a>
+        </div>
+      </main>
     } @else {
       <main class="container" id="main">
         <div class="page-head">
@@ -160,6 +185,16 @@ const PHONE = '(max-width: 650px)';
           <h1>Wir sehen uns <span class="serif">im Palais.</span></h1>
           <p>Such dir deinen Platz aus. Den Rest erledigen wir Schritt für Schritt.</p>
           <ball-availability-overview />
+          @if (config.saleMode() === 'PRESALE' && presale.state() === 'valid') {
+            <div class="notice green presale-notice presale-unlocked" role="status">
+              <svg ballIcon="check"></svg>
+              <span
+                >Exklusiver Maturanten-Presale freigeschaltet{{
+                  presale.email() ? ' für ' + presale.email() : ''
+                }}. Dein Link gilt für eine Bestellung.</span
+              >
+            </div>
+          }
           @if (config.presaleMessage(); as msg) {
             <div class="notice presale-notice" role="status">
               <svg ballIcon="calendar"></svg> {{ msg }}
@@ -776,6 +811,7 @@ export class BookingPage {
   readonly booking = inject(BookingStore);
   readonly modal = inject(ModalService);
   readonly config = inject(ConfigStore);
+  readonly presale = inject(PresaleStore);
   readonly auth = inject(AuthService);
   readonly user = inject(SessionService).user;
 
@@ -790,6 +826,12 @@ export class BookingPage {
   readonly ticketSummary = ticketSummary;
 
   constructor() {
+    // The presale link was checked by the resolver and kept in sessionStorage: drop the token from
+    // the address bar (after the router has written the URL), so it is not shared by accident.
+    if (inject(ActivatedRoute).snapshot.queryParamMap.has('presale')) {
+      const location = inject(Location);
+      setTimeout(() => location.replaceState('/tickets'));
+    }
     // While seats are being chosen, keep the plan fresh so seats others just reserved show up.
     const poll = setInterval(() => {
       if (this.step() === 1 && !this.booking.busy()) void this.booking.refreshPlan();

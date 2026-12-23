@@ -7,5 +7,6 @@ public enum MailKind {
     @JsonProperty("verify") VERIFY,
     @JsonProperty("payment") PAYMENT,
     @JsonProperty("tickets") TICKETS,
-    @JsonProperty("guest-link") GUEST_LINK
+    @JsonProperty("guest-link") GUEST_LINK,
+    @JsonProperty("presale-invite") PRESALE_INVITE
 }

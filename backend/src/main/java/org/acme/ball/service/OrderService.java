@@ -24,6 +24,7 @@ import org.acme.ball.dto.TableSeatsDto;
 import org.acme.ball.entity.BookingMode;
 import org.acme.ball.entity.OrderStatus;
 import org.acme.ball.entity.PaymentMethod;
+import org.acme.ball.entity.PresaleToken;
 import org.acme.ball.entity.Seat;
 import org.acme.ball.entity.Ticket;
 import org.acme.ball.entity.TicketCategory;
@@ -53,10 +54,12 @@ public class OrderService {
     private final BallConfig config;
     private final PresaleService presale;
     private final PricingService pricing;
+    private final SaleModeService saleMode;
 
     public OrderService(TicketOrderRepository orders, TicketCategoryRepository categories, SeatService seats,
                         MailService mail, MailDeliveryService delivery, PaymentService payment, TicketService tickets,
-                        QrCodeService qr, BallConfig config, PresaleService presale, PricingService pricing) {
+                        QrCodeService qr, BallConfig config, PresaleService presale, PricingService pricing,
+                        SaleModeService saleMode) {
         this.orders = orders;
         this.categories = categories;
         this.seats = seats;
@@ -68,6 +71,7 @@ public class OrderService {
         this.config = config;
         this.presale = presale;
         this.pricing = pricing;
+        this.saleMode = saleMode;
     }
 
     // ---- public orders ------------------------------------------------------------------------
@@ -109,6 +113,7 @@ public class OrderService {
             order.status = OrderStatus.CANCELLED;
             order.idempotencyKey = null;
             seats.release(order);
+            saleMode.free(code); // lock order: seat plan → order → presale token
             Log.warnf("Bestellung %s storniert, weil die Bestätigungs-E-Mail nicht versendet werden konnte", code);
         });
     }
@@ -123,6 +128,8 @@ public class OrderService {
             }
         }
         presale.requireOpen(Instant.now());
+        // Sale mode gate (COMING_SOON / PRESALE invite link); checked again under the lock below.
+        saleMode.requireCanBuy(req == null ? null : req.presaleToken());
         if (req == null || req.mode() == null) {
             throw ApiException.badRequest("INVALID_ORDER", "Ticketauswahl und Zugang sind erforderlich.");
         }
@@ -185,6 +192,10 @@ public class OrderService {
             }
         }
 
+        // PRESALE: the invite link, row-locked after the category locks, so two parallel orders with
+        // the same link cannot both use it.
+        PresaleToken presaleToken = saleMode.lockForOrder(req.presaleToken());
+
         // One student ticket per account across all active orders. Checked under the STANDING
         // category lock taken above, so two parallel orders of the same account cannot both get it.
         int studentTickets = 0;
@@ -236,6 +247,9 @@ public class OrderService {
         order.createdAt = now;
         order.idempotencyKey = idempotencyKey;
         orders.persist(order);
+        if (presaleToken != null) {
+            saleMode.use(presaleToken, order.code, now);
+        }
         if (!locked.isEmpty()) {
             seats.reserve(locked, order, now.plus(Duration.ofMinutes(config.reservation().timeoutMinutes())));
         }

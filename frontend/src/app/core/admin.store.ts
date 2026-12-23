@@ -3,12 +3,25 @@ import { AuthService } from './auth.service';
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from './api.service';
 import { adminStats, filterOrders, ordersCsv } from './format';
 import { InventoryStore } from './inventory.store';
-import { AdminStats, Order, PaymentMethod } from './models';
+import {
+  AdminStats,
+  Order,
+  PaymentMethod,
+  PresaleInviteResult,
+  PresaleToken,
+  SaleMode,
+} from './models';
 import { ToastService } from './toast.service';
 
-export type AdminTab = 'overview' | 'orders' | 'seats' | 'tools';
+export type AdminTab = 'overview' | 'orders' | 'seats' | 'presale' | 'tools';
 /** Order list views: all, paid, payment outstanding, e-mail unconfirmed, cancelled. */
 export type AdminView = 'all' | 'paid' | 'payment' | 'email' | 'cancelled';
+
+export const SALE_MODE_LABELS: Record<SaleMode, string> = {
+  COMING_SOON: 'Bald verfügbar',
+  PRESALE: 'Maturanten-Presale',
+  PUBLIC: 'Öffentlicher Verkauf',
+};
 
 @Injectable({ providedIn: 'root' })
 export class AdminStore {
@@ -24,7 +37,20 @@ export class AdminStore {
   readonly finance = signal<AdminStats | null>(null);
   readonly busy = signal(false);
 
+  /** Presale tab: sale mode and invite links (loaded when the tab opens). */
+  readonly saleMode = signal<SaleMode | null>(null);
+  readonly presaleTokens = signal<PresaleToken[]>([]);
+  readonly inviteResults = signal<PresaleInviteResult[] | null>(null);
+  readonly presaleBusy = signal(false);
+  readonly presaleLoaded = signal(false);
+  readonly usedTokens = computed(
+    () => this.presaleTokens().filter((t) => t.status === 'used').length,
+  );
+
   constructor() {
+    effect(() => {
+      if (this.tab() === 'presale') untracked(() => void this.loadPresale());
+    });
     // Logged out (button, 401 or inactivity): forget the customer data held in memory.
     const auth = inject(AuthService);
     effect(() => {
@@ -32,6 +58,8 @@ export class AdminStore {
         untracked(() => {
           this.orders.set([]);
           this.finance.set(null);
+          this.presaleTokens.set([]);
+          this.inviteResults.set(null);
         });
     });
   }
@@ -48,6 +76,60 @@ export class AdminStore {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /** Sale mode and all presale links; never rejects. */
+  async loadPresale(): Promise<boolean> {
+    try {
+      const [mode, tokens] = await Promise.all([
+        this.api.adminSaleMode(),
+        this.api.presaleTokens(),
+      ]);
+      this.saleMode.set(mode);
+      this.presaleTokens.set(tokens);
+      this.presaleLoaded.set(true);
+      return true;
+    } catch (err) {
+      const e = ApiError.from(err);
+      this.toast.show(e.status === 0 ? NETWORK_ERROR_MESSAGE : e.message);
+      return false;
+    }
+  }
+
+  async setSaleMode(mode: SaleMode): Promise<void> {
+    if (this.presaleBusy() || mode === this.saleMode()) return;
+    this.presaleBusy.set(true);
+    try {
+      this.saleMode.set(await this.api.setSaleMode(mode));
+      this.toast.show(`Verkaufsmodus: ${SALE_MODE_LABELS[mode]}.`);
+    } catch (err) {
+      const e = ApiError.from(err);
+      this.toast.show(e.status === 0 ? NETWORK_ERROR_MESSAGE : e.message);
+    } finally {
+      this.presaleBusy.set(false);
+    }
+  }
+
+  /** E-mails a presale link to each pasted address; `true` when every address was sent. */
+  async sendInvites(text: string): Promise<boolean> {
+    if (this.presaleBusy() || !text.trim()) return false;
+    this.presaleBusy.set(true);
+    try {
+      const results = await this.api.sendPresaleInvites(text);
+      this.inviteResults.set(results);
+      const sent = results.filter((r) => r.status === 'sent' || r.status === 'resent').length;
+      this.toast.show(
+        sent === 1 ? '1 Presale-Link verschickt.' : `${sent} Presale-Links verschickt.`,
+      );
+      this.presaleTokens.set(await this.api.presaleTokens());
+      return sent === results.length;
+    } catch (err) {
+      const e = ApiError.from(err);
+      this.toast.show(e.status === 0 ? NETWORK_ERROR_MESSAGE : e.message);
+      return false;
+    } finally {
+      this.presaleBusy.set(false);
     }
   }
 

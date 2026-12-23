@@ -71,6 +71,39 @@ export interface Ticket {
 
 export type PresaleStatus = 'NOT_STARTED' | 'ACTIVE' | 'ENDED';
 
+/**
+ * Who may buy: nobody (`COMING_SOON`), only with a one-time presale invite link (`PRESALE`,
+ * Maturantinnen und Maturanten) or everyone (`PUBLIC`). Switched in the admin panel.
+ */
+export type SaleMode = 'COMING_SOON' | 'PRESALE' | 'PUBLIC';
+
+/** `GET presale/validate`: does not use the link up; `used` when an order already used it. */
+export interface PresaleValidation {
+  valid: boolean;
+  email?: string;
+  used: boolean;
+}
+
+/** A presale invite in the admin list. */
+export interface PresaleToken {
+  id: number;
+  email: string;
+  token: string;
+  status: 'used' | 'unused';
+  link: string;
+  createdAt: string;
+  usedAt?: string;
+  /** Booking number of the order that used the link. */
+  orderId?: string;
+}
+
+/** One address of an invite run. `resent`: the address still had an unused link, sent again. */
+export interface PresaleInviteResult {
+  email: string;
+  status: 'sent' | 'resent' | 'invalid' | 'failed';
+  message?: string;
+}
+
 /** Public settings (`GET config`). Presale times are ISO, absent when not configured. */
 export interface AppConfig {
   presaleStart?: string;
@@ -81,6 +114,8 @@ export interface AppConfig {
   /** HTL Keycloak realm and the public client the app logs in with. */
   keycloakIssuer: string;
   keycloakClientId: string;
+  /** Absent from older backends: treated as `PUBLIC` (the backend enforces the mode anyway). */
+  saleMode?: SaleMode;
 }
 
 /** Login state from `GET me` (guests: `authenticated: false`, never a 401). */
@@ -222,4 +257,6 @@ export interface CreateOrderRequest {
   clientToken: string;
   /** One standard ticket at the student price (the server checks login and the once-per-account rule). */
   studentDiscount: boolean;
+  /** One-time presale invite token; required (and used up) while the sale mode is `PRESALE`. */
+  presaleToken?: string;
 }

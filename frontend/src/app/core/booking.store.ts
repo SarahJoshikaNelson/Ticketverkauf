@@ -6,6 +6,7 @@ import { clientToken } from './client-token';
 import { ConfigStore } from './config.store';
 import { scrollTop } from './format';
 import { InventoryStore } from './inventory.store';
+import { PresaleStore } from './presale.store';
 import { Draft, TableSeats, TicketType, User } from './models';
 import { randomId } from './random-id';
 import { SessionService } from './session.service';
@@ -42,6 +43,7 @@ export class BookingStore {
   private readonly router = inject(Router);
   private readonly config = inject(ConfigStore);
   private readonly auth = inject(AuthService);
+  private readonly presale = inject(PresaleStore);
 
   readonly draft = signal<Draft>(freshDraft(this.session.user()));
   readonly step = signal(1);
@@ -262,11 +264,12 @@ export class BookingStore {
     else {
       this.busy.set(true);
       try {
-        const res = await this.api.holdSeats(d.tables);
+        const res = await this.api.holdSeats(d.tables, this.presale.orderToken());
         this.startHold(Date.parse(res.holdExpiresAt));
       } catch (err) {
         const e = ApiError.from(err);
         if (this.presaleClosedError(e)) return;
+        if (this.presaleRejected(e)) return;
         if (e.code === 'SEAT_TAKEN') {
           await this.inventory.load();
           this.capToFree(e.tables);
@@ -396,7 +399,9 @@ export class BookingStore {
     if (d.standingQty > this.inventory.remaining('standing')) return this.standingTaken();
 
     // Both kinds in one request: standard tickets as a count, seats as a count per table.
+    const presaleToken = this.presale.orderToken();
     const body = {
+      ...(presaleToken ? { presaleToken } : {}),
       name: d.name.trim(),
       email: d.email.trim().toLowerCase(),
       mode: d.mode,
@@ -421,6 +426,7 @@ export class BookingStore {
       // and "Meine Tickets" lists the new order right away.
       if (!this.auth.loggedIn()) this.auth.continueAsGuest(order.name, order.email);
       this.stopHoldTimer(); // the hold became the order's reservation
+      this.presale.consumed(); // a presale link works for one order only
       this.draft.set(freshDraft(user));
       this.step.set(1);
       this.idempotencyKey = null;
@@ -430,7 +436,7 @@ export class BookingStore {
       await this.router.navigate(['/order', order.id]);
     } catch (err) {
       const e = ApiError.from(err);
-      if (this.presaleClosedError(e)) {
+      if (this.presaleClosedError(e) || this.presaleRejected(e)) {
         // handled
       } else if (e.code === 'SEAT_TAKEN') {
         // The server names the tables that filled up and how many seats are still free there.
@@ -469,6 +475,18 @@ export class BookingStore {
     if (e.code !== 'PRESALE_NOT_STARTED' && e.code !== 'PRESALE_ENDED') return false;
     this.toast.show(e.message);
     void this.config.load();
+    return true;
+  }
+
+  /**
+   * Sale mode gate (`SALE_NOT_OPEN`, `PRESALE_TOKEN_*`): explain, give the held seats back and return
+   * to step 1; the booking page then shows the locked presale view.
+   */
+  private presaleRejected(e: ApiError): boolean {
+    if (!this.presale.rejected(e)) return false;
+    this.toast.show(e.message);
+    this.dropHold();
+    this.step.set(1);
     return true;
   }
 
