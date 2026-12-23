@@ -2,11 +2,12 @@
 
 Door staff scan ticket QR codes at `#scanner` on their phone; the server checks each ticket in once (issue #36). How it works technically: `backend/CLAUDE.md` ("Tickets", "Login, admin and prices") and `frontend/CLAUDE.md` ("Scanner"). Why it was built this way: `docs/superpowers/specs/2026-12-21-ticket-scanning-design.md`.
 
-Status on 2026-12-23: built, reviewed and covered by automated tests. Tested successfully on a real iPhone over HTTPS with the real backend (dev mode) and a local test Keycloak. Not yet tested on Android or with the school's Keycloak on a phone.
+Status on 2026-12-23: built, reviewed and covered by automated tests. Tested successfully on a real iPhone over HTTPS with the real backend (dev mode) and a local test Keycloak. Not yet tested on Android or with the school's Keycloak on a phone. The camera stop on hiding the page was changed after the iPhone test.
 
 ## Before the ball
 
 - [ ] **Persistent database.** Outside dev mode the backend keeps everything in memory: a restart deletes all orders, tickets and check-ins, and every guest then shows as "Ungültiges Ticket".
+- [ ] **Repeat lock/unlock and app switching on the iPhone**: the camera is now turned off while the page is hidden.
 - [ ] **Test on a real Android phone** (iPhone done on 2026-12-23) over HTTPS (tunnel): permission prompt, rear camera, focus, reading speed, locking and unlocking the phone and switching apps. Use test orders only: a check-in cannot be undone.
 - [ ] **Fill `SCANNER_USERS` early.** A change needs a backend restart until issue #42 is done.
 

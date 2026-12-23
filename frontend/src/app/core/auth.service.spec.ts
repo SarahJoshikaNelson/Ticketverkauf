@@ -302,6 +302,19 @@ describe('AuthService (Keycloak, Authorization Code + PKCE)', () => {
       http.expectNone(TOKEN_URL);
     });
 
+    it('a late rejection does not sign out a guest who continued after the session ended', async () => {
+      setTokens(-1_000);
+      const fresh = auth.ensureFreshToken();
+      auth.expire();
+      auth.continueAsGuest('Oma Huber', 'oma@example.invalid');
+      http
+        .expectOne(TOKEN_URL)
+        .flush({ error: 'invalid_grant' }, { status: 400, statusText: 'Bad Request' });
+      await fresh;
+      expect(auth.loggedIn()).toBe(true);
+      expect(auth.me()).toMatchObject({ accountType: 'guest', email: 'oma@example.invalid' });
+    });
+
     it('an answer after the session ended does not bring it back', async () => {
       setTokens(-1_000);
       const fresh = auth.ensureFreshToken();

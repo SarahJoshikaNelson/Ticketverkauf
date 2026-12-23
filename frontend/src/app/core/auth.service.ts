@@ -388,7 +388,9 @@ export class AuthService {
       // Not after a logout in the meantime.
       if (this.tokens()?.refresh === refresh) this.storeTokens(res);
     } catch (err) {
-      if (err instanceof HttpErrorResponse && err.status >= 400 && err.status < 500) this.clear();
+      const rejected = err instanceof HttpErrorResponse && err.status >= 400 && err.status < 500;
+      // Not if that session is already over: someone may have continued as a guest since.
+      if (rejected && this.tokens()?.refresh === refresh) this.clear();
     }
     this.scheduleRefresh();
   }

@@ -3,8 +3,10 @@ import {
   DestroyRef,
   ElementRef,
   afterNextRender,
+  effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { ApiError, ApiService } from '../core/api.service';
@@ -153,6 +155,10 @@ export class ScannerPage {
   constructor() {
     afterNextRender(() => void this.startCamera());
     this.destroyRef.onDestroy(() => this.stopCamera());
+    // Logged out while scanning. A result stays: staff still need the answer for that guest.
+    effect(() => {
+      if (!this.auth.htlLoggedIn()) untracked(() => this.failCamera(this.errorMessage(401)));
+    });
   }
 
   /** Checks a scanned code in; ignored while another one is being checked or shown. */
@@ -201,18 +207,24 @@ export class ScannerPage {
   }
 
   /**
-   * Phones may leave the picture frozen or black after a lock or app switch, so a camera that was on
-   * is started anew. One that was still off stays off: a permission prompt can hide the page, too.
+   * Nobody sees what a hidden page scans, so its camera is turned off. It is started anew afterwards;
+   * phones may leave the old picture frozen or black after a lock or app switch anyway. One that was still off stays off: a permission prompt can hide the page, too.
    */
   onVisibilityChange(): void {
-    if (document.hidden) this.onWhenHidden = this.stream() !== null;
-    else if (this.onWhenHidden) void this.startCamera();
+    if (document.hidden) {
+      this.onWhenHidden = this.stream() !== null;
+      this.stopCamera();
+    } else if (this.onWhenHidden) void this.startCamera();
   }
 
   async startCamera(): Promise<void> {
     if (this.starting) return;
     this.stopCamera();
     this.cameraError.set('');
+    if (!this.auth.htlLoggedIn()) {
+      this.cameraError.set(this.errorMessage(401));
+      return;
+    }
     // Browsers only offer the camera on HTTPS pages (and localhost).
     if (!navigator.mediaDevices) {
       this.cameraError.set('Kamera nicht verfügbar (HTTPS nötig).');
@@ -236,8 +248,8 @@ export class ScannerPage {
       this.starting = false;
     }
     this.stream.set(stream);
-    // The page was left while the permission prompt was still open.
-    if (this.destroyRef.destroyed) {
+    // The page was left or the login ended while the permission prompt was still open.
+    if (this.destroyRef.destroyed || !this.auth.htlLoggedIn()) {
       this.stopCamera();
       return;
     }
@@ -260,7 +272,8 @@ export class ScannerPage {
   private detectLoop(stream: MediaStream, decode: DecodeFrame): void {
     if (this.stream() !== stream) return;
     this.detectTimer = setTimeout(async () => {
-      if (this.state().kind === 'scanning') {
+      // Hidden with the camera on: it was allowed in a prompt that covers the page.
+      if (this.state().kind === 'scanning' && !document.hidden) {
         // A single unreadable frame (e.g. video not ready yet) must not end scanning.
         const codes = await decode(this.video().nativeElement).catch(() => undefined);
         if (codes && this.stream() === stream) {

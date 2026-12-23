@@ -51,7 +51,19 @@ describe('Einlass-Scanner', () => {
     Reflect.deleteProperty(navigator, 'mediaDevices');
   });
 
+  function signIn(lifetimeMs: number) {
+    const auth = TestBed.inject(AuthService);
+    (auth as unknown as { tokens: { set(v: unknown): void } }).tokens.set({
+      access: 'AT',
+      refresh: 'RT',
+      expiresAt: Date.now() + lifetimeMs,
+    });
+    return auth;
+  }
+
+  /** Signed in, as `scannerGuard` ensures. */
   function render() {
+    if (!TestBed.inject(AuthService).htlLoggedIn()) signIn(300_000);
     fixture = TestBed.createComponent(ScannerPage);
     fixture.detectChanges();
     el = fixture.nativeElement;
@@ -236,16 +248,6 @@ describe('Einlass-Scanner', () => {
     const CHECK_IN_URL = '/api/scanner/check-in';
     /** Lets the token check before the request run. */
     const tick = () => Promise.resolve();
-
-    function signIn(lifetimeMs: number) {
-      const auth = TestBed.inject(AuthService);
-      (auth as unknown as { tokens: { set(v: unknown): void } }).tokens.set({
-        access: 'AT',
-        refresh: 'RT',
-        expiresAt: Date.now() + lifetimeMs,
-      });
-      return auth;
-    }
 
     it('an expired login token is renewed before the check-in', async () => {
       vi.useFakeTimers();
@@ -509,6 +511,57 @@ describe('Einlass-Scanner', () => {
       expect(decode).toHaveBeenCalled();
     });
 
+    describe('when the login ends', () => {
+      const LOGIN = 'Bitte neu anmelden';
+
+      it('stops the camera, sends nothing more and does not restart it', async () => {
+        const { stream, track } = fakeStream();
+        const getUserMedia = vi.fn(() => Promise.resolve(stream));
+        stubCamera(getUserMedia);
+        render();
+        await advance(250);
+        decode.mockResolvedValue(['a']);
+        TestBed.inject(AuthService).expire();
+        await advance(1000);
+        expect(track.stop).toHaveBeenCalled();
+        expect(checkIn).not.toHaveBeenCalled();
+        expect(status()).toContain(LOGIN);
+        click('Erneut versuchen');
+        await advance(1000);
+        expect(getUserMedia).toHaveBeenCalledTimes(1);
+        expect(status()).toContain(LOGIN);
+      });
+
+      it('keeps a shown result until Nächster Scan', async () => {
+        const { stream, track } = fakeStream();
+        stubCamera(() => Promise.resolve(stream));
+        render();
+        await advance(0);
+        await scan('a');
+        TestBed.inject(AuthService).expire();
+        await advance(0);
+        expect(track.stop).toHaveBeenCalled();
+        expect(status()).toContain('Gültig');
+        click('Nächster Scan');
+        expect(status()).not.toContain('Oma Huber');
+        expect(status()).toContain(LOGIN);
+      });
+
+      it('during the permission prompt stops the stream once it arrives', async () => {
+        const { stream, track } = fakeStream();
+        let allow!: (s: MediaStream) => void;
+        stubCamera(() => new Promise((resolve) => (allow = resolve)));
+        render();
+        TestBed.inject(AuthService).expire();
+        await advance(0);
+        allow(stream);
+        await advance(1000);
+        expect(track.stop).toHaveBeenCalled();
+        expect(load).not.toHaveBeenCalled();
+        expect(status()).toContain(LOGIN);
+      });
+    });
+
     describe('after a phone lock or app switch', () => {
       let hidden: boolean;
       let cameras: ReturnType<typeof fakeStream>[];
@@ -543,6 +596,31 @@ describe('Einlass-Scanner', () => {
         expect(el.querySelector('video')!.srcObject).toBe(cameras[1].stream);
         await advance(1000);
         expect(decode).toHaveBeenCalledTimes(4);
+      });
+
+      it('turns the camera off while hidden and scans nothing', async () => {
+        render();
+        await advance(0);
+        decode.mockResolvedValue(['a']);
+        setHidden(true);
+        expect(cameras[0].track.stop).toHaveBeenCalled();
+        await advance(3000);
+        expect(decode).not.toHaveBeenCalled();
+        expect(checkIn).not.toHaveBeenCalled();
+      });
+
+      it('a camera allowed while the prompt hides the page scans only once it is shown', async () => {
+        let allow!: (s: MediaStream) => void;
+        getUserMedia.mockReturnValue(new Promise((resolve) => (allow = resolve)));
+        decode.mockResolvedValue(['a']);
+        render();
+        setHidden(true);
+        allow(fakeStream().stream);
+        await advance(1000);
+        expect(decode).not.toHaveBeenCalled();
+        setHidden(false);
+        await advance(250);
+        expect(checkIn).toHaveBeenCalledExactlyOnceWith('a');
       });
 
       it('a detection running during the restart starts no second loop', async () => {

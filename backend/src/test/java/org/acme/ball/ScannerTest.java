@@ -5,21 +5,31 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.quarkus.narayana.jta.QuarkusTransaction;
+import io.quarkus.security.UnauthorizedException;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.oidc.server.OidcWiremockTestResource;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.restassured.response.ValidatableResponse;
+import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import org.acme.ball.api.ScannerResource;
 import org.acme.ball.repository.TicketRepository;
+import org.jboss.logmanager.ExtLogRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -30,6 +40,9 @@ class ScannerTest {
 
     @Inject
     TicketRepository tickets;
+
+    @Inject
+    ScannerResource scanner;
 
     @BeforeEach
     void reset() {
@@ -103,6 +116,60 @@ class ScannerTest {
         checkIn(UUID.randomUUID().toString(), AdminAuth.token("if220001")).statusCode(403);
         checkIn(UUID.randomUUID().toString(), AdminAuth.token("einlass")).statusCode(200);
         checkIn(UUID.randomUUID().toString(), AdminAuth.adminToken()).statusCode(200);
+    }
+
+    @Test
+    @ActivateRequestContext
+    void resourceIsGuardedEvenWithoutTheHttpPolicy() {
+        // Called directly, so the path rules of application.properties do not apply
+        assertThrows(UnauthorizedException.class, () -> scanner.checkIn(null));
+    }
+
+    @Test
+    void withoutEmailClaimTheUpnOrUsernameIsMatched() {
+        String unknown = UUID.randomUUID().toString();
+        checkIn(unknown, AdminAuth.claims("einlass", List.of()).remove("email").sign()).statusCode(200);
+        checkIn(unknown, AdminAuth.claims("x", List.of()).remove("email")
+            .claim("upn", "Einlass@HTL-Leonding.ac.at").sign()).statusCode(200);
+        // A different email wins over a matching username
+        checkIn(unknown, AdminAuth.claims("einlass", List.of()).claim("email", "einlass@gmail.com").sign())
+            .statusCode(403);
+        checkIn(unknown, AdminAuth.claims("if220009", List.of()).remove("email").sign()).statusCode(403);
+    }
+
+    @Test
+    void everyScanIsLoggedWithTheAccountButWithoutTheQrToken() {
+        paid(standing());
+        String token = qrToken("CARS-0001");
+        List<String> lines = Collections.synchronizedList(new ArrayList<>());
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord entry) {
+                lines.add(((ExtLogRecord) entry).getFormattedMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        Logger log = Logger.getLogger(ScannerResource.class.getName());
+        log.addHandler(handler);
+        try {
+            scan(token);
+            scan(token);
+            scan("https://example.com");
+        } finally {
+            log.removeHandler(handler);
+        }
+        String sub = UUID.nameUUIDFromBytes("einlass".getBytes()).toString();
+        assertEquals(List.of(
+            "Einlass-Scan: Ticket CARS-0001, Ergebnis VALID, Konto " + sub,
+            "Einlass-Scan: Ticket CARS-0001, Ergebnis ALREADY_USED, Konto " + sub,
+            "Einlass-Scan: Ticket null, Ergebnis UNKNOWN, Konto " + sub), lines);
     }
 
     @Test
