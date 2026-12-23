@@ -24,6 +24,15 @@ type ScanState =
   | { kind: 'result'; checkIn: CheckIn; answerLost: boolean }
   | { kind: 'error'; message: string };
 
+/** This helper's scans in this tab; `invalid` is everything that was not let in. */
+interface ScanCounts {
+  account?: string;
+  valid: number;
+  invalid: number;
+}
+
+const COUNTS_KEY = 'ball-scan-counts';
+
 const DETECT_INTERVAL_MS = 250;
 
 /** No answer from our server (no connection, or a gateway gave up): the check-in may have worked. */
@@ -57,6 +66,14 @@ const RESULT_ICONS: Record<CheckInResult, string> = {
       </div>
       @let s = state();
       <div class="scanner">
+        <div class="scan-counts">
+          <span class="valid"
+            >Gültig <strong>{{ counts().valid }}</strong></span
+          >
+          <span
+            >Ungültig <strong>{{ counts().invalid }}</strong></span
+          >
+        </div>
         <div role="status">
           @switch (s.kind) {
             @case ('scanning') {
@@ -143,6 +160,8 @@ export class ScannerPage {
   private readonly unanswered = new Set<string>();
 
   readonly state = signal<ScanState>({ kind: 'scanning' });
+  /** Kept in sessionStorage, so a reload does not reset them. */
+  readonly counts = signal(this.readCounts());
   /** The running camera, `null` while it is off. */
   readonly stream = signal<MediaStream | null>(null);
   /** Why scanning is impossible right now (camera or decoder); empty while it works. */
@@ -177,11 +196,34 @@ export class ScannerPage {
       const wasUnanswered = this.unanswered.delete(raw);
       const answerLost = wasUnanswered && checkIn.result === 'already_used';
       this.state.set({ kind: 'result', checkIn, answerLost });
+      this.count(checkIn.result);
     } catch (err) {
       const { status } = ApiError.from(err);
       if (UNANSWERED_STATUS.includes(status)) this.unanswered.add(raw);
       this.state.set({ kind: 'error', message: this.errorMessage(status) });
     }
+  }
+
+  private count(result: CheckInResult): void {
+    const key = result === 'valid' ? 'valid' : 'invalid';
+    this.counts.update((c) => ({ ...c, [key]: c[key] + 1 }));
+    try {
+      sessionStorage.setItem(COUNTS_KEY, JSON.stringify(this.counts()));
+    } catch {
+      /* in-memory only */
+    }
+  }
+
+  /** The stored counts, or zero if another account scanned in this tab before. */
+  private readCounts(): ScanCounts {
+    const account = this.auth.me()?.username;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(COUNTS_KEY) ?? 'null') as ScanCounts | null;
+      if (stored && stored.account === account) return stored;
+    } catch {
+      /* unreadable: start at zero */
+    }
+    return { account, valid: 0, invalid: 0 };
   }
 
   next(): void {

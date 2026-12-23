@@ -1642,6 +1642,22 @@ button.admin-alert.quiet:hover {
   max-width: 480px;
   margin: 0 auto 60px;
 }
+.scan-counts {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.scan-counts span {
+  flex: 1;
+  padding: 8px;
+  border: 1px solid;
+  border-radius: 3px;
+  color: var(--red);
+  text-align: center;
+}
+.scan-counts .valid {
+  color: #2b632c;
+}
 .scan-hint {
   margin: 0;
   color: var(--muted);
@@ -1651,7 +1667,7 @@ button.admin-alert.quiet:hover {
   /* Always the whole frame and never taller than the screen: codes outside the picture would be
      checked in unseen. */
   max-width: 100%;
-  max-height: calc(100svh - 300px);
+  max-height: calc(100svh - 360px);
   margin: 16px auto 0;
   background: var(--ink);
   border-radius: 3px;

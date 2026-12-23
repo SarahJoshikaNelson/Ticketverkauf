@@ -141,6 +141,45 @@ describe('Einlass-Scanner', () => {
       expect(status()).toContain('Ungültiges Ticket');
     });
 
+    describe('counter', () => {
+      const counts = () =>
+        [...el.querySelectorAll('.scan-counts span')].map((s) => s.textContent!.trim());
+
+      function signInAs(username: string) {
+        TestBed.inject(AuthService).me.set({
+          authenticated: true,
+          username,
+          isAdmin: false,
+          isScanner: true,
+          canBuyStudentTicket: false,
+        });
+        render();
+      }
+
+      it('counts valid scans and all others next to each other, but no errors', async () => {
+        expect(counts()).toEqual(['Gültig 0', 'Ungültig 0']);
+        await scan('a');
+        for (const result of ['already_used', 'cancelled', 'unknown'] as const) {
+          checkIn.mockResolvedValueOnce({ ...VALID, result });
+          click('Nächster Scan');
+          await scan('a');
+        }
+        checkIn.mockRejectedValueOnce(new ApiError(0, 'HTTP_0', 'offline'));
+        click('Nächster Scan');
+        await scan('a');
+        expect(counts()).toEqual(['Gültig 1', 'Ungültig 3']);
+      });
+
+      it('survives a reload, but another account starts at zero', async () => {
+        signInAs('einlass1');
+        await scan('a');
+        signInAs('einlass1');
+        expect(counts()).toEqual(['Gültig 1', 'Ungültig 0']);
+        signInAs('einlass2');
+        expect(counts()).toEqual(['Gültig 0', 'Ungültig 0']);
+      });
+    });
+
     it('same token while a result is shown sends one request', async () => {
       await Promise.all([scan('a'), scan('a')]);
       await scan('a');
