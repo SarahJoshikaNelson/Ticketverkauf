@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, InjectionToken, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 
 /** A guest session after clicking a link from the guest's mailbox (login link or order confirmation). */
 export interface GuestSession {
@@ -13,6 +13,7 @@ import { clientToken } from './client-token';
 import {
   AdminStats,
   AppConfig,
+  CheckIn,
   CreateOrderRequest,
   Inventory,
   Me,
@@ -59,6 +60,9 @@ export class ApiError extends Error {
 
 export const NETWORK_ERROR_MESSAGE =
   'Der Server ist gerade nicht erreichbar. Bitte versuche es erneut.';
+
+/** A scan without an answer counts as "no connection": nobody can wait longer at the entrance. */
+const CHECK_IN_TIMEOUT_MS = 10_000;
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -236,6 +240,17 @@ export class ApiService {
     return this.call(
       firstValueFrom(
         this.http.post<Order>(`${this.base}/admin/orders/${encodeURIComponent(id)}/cancel`, {}),
+      ),
+    );
+  }
+
+  /** Entrance: checks the ticket with this QR content in (door staff only). */
+  checkIn(token: string): Promise<CheckIn> {
+    return this.call(
+      firstValueFrom(
+        this.http
+          .post<CheckIn>(`${this.base}/scanner/check-in`, { token })
+          .pipe(timeout(CHECK_IN_TIMEOUT_MS)),
       ),
     );
   }

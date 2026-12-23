@@ -47,6 +47,9 @@ public interface BallConfig {
 
         /** The admins: e-mail addresses from {@code ADMIN_USERS}, matched case-insensitively. */
         Optional<java.util.List<String>> adminUsers();
+
+        /** Door staff: e-mail addresses from {@code SCANNER_USERS}, matched like {@link #adminUsers()}. */
+        Optional<java.util.List<String>> scannerUsers();
     }
 
     /** Surcharge per ticket for printed tickets to pick up, in euros. */

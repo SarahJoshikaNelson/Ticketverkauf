@@ -13,12 +13,14 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.time.Instant;
 
 /**
  * One admission ticket, issued when its order is paid. It has two identities: the readable,
  * consecutive {@code ticketNumber} ({@code CARS-0001}…) printed on the ticket and the printed ball
  * card, and the random {@code qrToken} (UUID), which is the only thing the QR code contains, so a
- * valid code cannot be guessed from a ticket number.
+ * valid code cannot be guessed from a ticket number. A ticket gets in once: the first scan at the
+ * entrance stamps {@code checkedInAt}.
  */
 @Entity
 @Table(name = "ticket", uniqueConstraints = @UniqueConstraint(columnNames = {"order_id", "position"}))
@@ -55,4 +57,8 @@ public class Ticket extends PanacheEntityBase {
     /** Whether a printed ball card (+ surcharge) belongs to this ticket; it shares the same identity. */
     @Column(name = "printed_ticket", nullable = false)
     public boolean printedTicket;
+
+    /** When the ticket was scanned in at the entrance; {@code null} until then. */
+    @Column(name = "checked_in_at")
+    public Instant checkedInAt;
 }

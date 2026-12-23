@@ -7,8 +7,8 @@ import { IconDirective } from './icon.directive';
 
 /**
  * Navbar. Logged out: "Login" (opens the choice guest account | HTL account). Logged in (either):
- * the name, which leads to "Meine Tickets", plus "Logout". "Admin-Panel" only for HTL accounts the
- * backend reports as admin.
+ * the name, which leads to "Meine Tickets", plus "Logout". "Admin-Panel" and "Scanner" only for HTL
+ * accounts the backend reports as admin or door staff.
  */
 @Component({
   selector: 'ball-header',
@@ -77,6 +77,9 @@ import { IconDirective } from './icon.directive';
           @if (auth.isAdmin()) {
             <a href="#admin" [class.active]="active() === 'admin'">Admin-Panel</a>
           }
+          @if (auth.isScanner()) {
+            <a href="#scanner" [class.active]="active() === 'scanner'">Scanner</a>
+          }
         </nav>
         <div class="header-actions">
           @if (user(); as u) {
@@ -143,6 +146,9 @@ import { IconDirective } from './icon.directive';
           >
           @if (auth.isAdmin()) {
             <a href="#admin">Admin-Panel</a>
+          }
+          @if (auth.isScanner()) {
+            <a href="#scanner">Scanner</a>
           }
           @if (user(); as u) {
             <span class="mobile-user">Angemeldet als {{ u.name }} · {{ u.email }}</span>

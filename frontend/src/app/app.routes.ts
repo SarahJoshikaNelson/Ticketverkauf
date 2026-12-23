@@ -13,6 +13,7 @@ import { BookingPage } from './pages/booking.page';
 import { GalleryPage } from './pages/gallery.page';
 import { HomePage } from './pages/home.page';
 import { OrderPage, OrderResult } from './pages/order.page';
+import { ScannerPage } from './pages/scanner.page';
 
 // Resolvers keep the current page visible until data arrives, so there is no separate loading UI.
 // They never reject: failures surface as the pages' error states.
@@ -63,6 +64,18 @@ export const adminGuard: CanActivateFn = () => {
     auth.loggedIn()
       ? 'Das Admin-Panel ist nur für das Ballkomitee freigeschaltet.'
       : 'Das Admin-Panel ist nur für angemeldete Komitee-Mitglieder.',
+  );
+  return inject(Router).parseUrl('/home');
+};
+
+/** Ticket scanner for door staff only (`GET me` → `isScanner`), like `adminGuard`. */
+export const scannerGuard: CanActivateFn = () => {
+  const auth = inject(AuthService);
+  if (auth.isScanner()) return true;
+  inject(ToastService).show(
+    auth.loggedIn()
+      ? 'Der Scanner ist nur für das Einlass-Team freigeschaltet.'
+      : 'Der Scanner ist nur für angemeldete Einlass-Helfer.',
   );
   return inject(Router).parseUrl('/home');
 };
@@ -126,6 +139,12 @@ export const routes: Routes = [
     title: 'Finanzdashboard · HTL Leonding',
     canActivate: [adminGuard],
     resolve: { inventory, loaded: adminOrders },
+  },
+  {
+    path: 'scanner',
+    component: ScannerPage,
+    title: 'Einlass-Scanner · HTL Leonding',
+    canActivate: [scannerGuard],
   },
   {
     path: 'order/:id',

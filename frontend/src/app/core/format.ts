@@ -36,6 +36,9 @@ const viennaClock = new Intl.DateTimeFormat('de-AT', {
 /** `2026-12-22T23:59:59+01:00` → `22.12.2026` (Vienna date). */
 export const dateOnly = (iso: string | number | Date): string => viennaDate.format(new Date(iso));
 
+/** `2027-01-16T18:42:00Z` → `19:42` (Vienna time). */
+export const timeOnly = (iso: string): string => viennaClock.format(new Date(iso));
+
 /** `2027-01-10T18:00:00+01:00` → `10.01.2027 um 18:00 Uhr`. */
 export const dateAtTime = (iso: string): string =>
   `${viennaDate.format(new Date(iso))} um ${viennaClock.format(new Date(iso))} Uhr`;

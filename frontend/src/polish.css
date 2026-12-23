@@ -678,6 +678,62 @@ summary:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Desktop navbar with the extra "Scanner" link (admins, door staff): one line from 1101px up. The
+   account name gives way first; visitors without the link keep the normal spacing. */
+@media (min-width: 1101px) {
+  .header-inner:has(.desktop-nav a[href='#scanner']) {
+    gap: 24px;
+    white-space: nowrap;
+    & > .brand,
+    & > .desktop-nav,
+    .header-actions > :not(.header-user) {
+      flex-shrink: 0;
+    }
+    .header-actions > .header-user {
+      min-width: 0;
+    }
+    .desktop-nav {
+      gap: 18px;
+    }
+    .header-actions {
+      gap: 15px;
+    }
+    .header-actions > .button {
+      padding: 12px 18px;
+      white-space: nowrap;
+    }
+  }
+}
+@media (min-width: 1101px) and (max-width: 1365px) {
+  .header-inner:has(.desktop-nav a[href='#scanner']) {
+    .desktop-nav,
+    .login-link {
+      font-size: 0.8125rem;
+    }
+    .header-ticket-full {
+      display: none;
+    }
+    .header-ticket-short {
+      display: inline;
+    }
+  }
+}
+@media (min-width: 1101px) and (max-width: 1279px) {
+  .header-inner:has(.desktop-nav a[href='#scanner']) {
+    gap: 20px;
+    .desktop-nav {
+      gap: 16px;
+    }
+    /* Logout keeps its icon and its aria-label. */
+    button.login-link span,
+    .button > .icon {
+      display: none;
+    }
+    .header-actions > .button {
+      padding-inline: 14px;
+    }
+  }
+}
 .mobile-menu .mobile-action {
   min-height: 48px;
   display: flex;
@@ -1578,4 +1634,74 @@ button.admin-alert.quiet:hover {
 }
 .order-dates .paid-on {
   color: #2b632c;
+}
+
+/* ---- Entrance scanner: the answer sits above the camera so it is visible without scrolling ------ */
+
+.scanner {
+  max-width: 480px;
+  margin: 0 auto 60px;
+}
+.scan-counts {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.scan-counts span {
+  flex: 1;
+  padding: 8px;
+  border: 1px solid;
+  border-radius: 3px;
+  color: var(--red);
+  text-align: center;
+}
+.scan-counts .valid {
+  color: #2b632c;
+}
+.scan-hint {
+  margin: 0;
+  color: var(--muted);
+}
+.scan-video {
+  display: block;
+  /* Always the whole frame and never taller than the screen: codes outside the picture would be
+     checked in unseen. */
+  max-width: 100%;
+  max-height: calc(100svh - 360px);
+  margin: 16px auto 0;
+  background: var(--ink);
+  border-radius: 3px;
+}
+.scan-video.off {
+  display: none;
+}
+.scanner .notice {
+  margin: 0 0 16px;
+}
+.scan-result {
+  margin-bottom: 16px;
+  padding: 22px;
+  border-radius: 3px;
+  background: var(--red);
+  color: var(--white);
+}
+.scan-result.valid {
+  background: #2b632c;
+}
+.scan-result.already_used {
+  background: var(--gold);
+  color: var(--ink);
+}
+.scan-result h2 {
+  margin-bottom: 14px;
+  font-size: 2.2rem;
+}
+.scan-result p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scan-result {
+    animation: fade var(--dur) var(--ease-out);
+  }
 }
