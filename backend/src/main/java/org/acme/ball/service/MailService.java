@@ -5,6 +5,7 @@ import java.time.Instant;
 import org.acme.ball.entity.MailKind;
 import org.acme.ball.entity.SentMail;
 import org.acme.ball.entity.TicketOrder;
+import org.acme.ball.entity.VorballOrder;
 import org.acme.ball.repository.SentMailRepository;
 
 /**
@@ -59,6 +60,20 @@ public class MailService {
         MailTemplates.Content content = templates.presaleInvite(token);
         log(MailKind.PRESALE_INVITE, content.subject(), email, null);
         delivery.send(email, content);
+    }
+
+    /** Vorball mail 1, rendered inside the order's transaction and sent after its commit. */
+    public MailTemplates.Content prepareVorballConfirmation(VorballOrder order) {
+        MailTemplates.Content content = templates.vorballConfirmation(order);
+        log(MailKind.VORBALL_ORDER, content.subject(), order.email, null);
+        return content;
+    }
+
+    /** Vorball mail 2: "Zahlung erhalten – Karte abholbereit an der HTL". */
+    public void sendVorballPaid(VorballOrder order) {
+        MailTemplates.Content content = templates.vorballPaid(order);
+        log(MailKind.VORBALL_PAID, content.subject(), order.email, null);
+        delivery.send(order.email, content);
     }
 
     private SentMail log(MailKind kind, String subject, String email, TicketOrder order) {

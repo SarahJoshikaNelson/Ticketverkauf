@@ -260,3 +260,89 @@ export interface CreateOrderRequest {
   /** One-time presale invite token; required (and used up) while the sale mode is `PRESALE`. */
   presaleToken?: string;
 }
+
+// ---- Vorball am Empire (separate event, physical cards only) ---------------------------------
+
+/** `event`: Vorball-Ticket (entry on the Vorball evening); `season`: Empire-Saison-Ticket (1× entry). */
+export type VorballCategoryType = 'event' | 'season';
+
+export interface VorballCategory {
+  type: VorballCategoryType;
+  name: string;
+  description: string;
+  /** Euros, from the server. */
+  price: number;
+  capacity: number;
+  /** Held by non-cancelled orders (paid or awaiting payment). */
+  reserved: number;
+  remaining: number;
+}
+
+/** `GET vorball/availability`. */
+export interface VorballAvailability {
+  /** ISO date, e.g. `2027-02-27`. */
+  date: string;
+  venue: string;
+  maxPerOrder: number;
+  paymentDeadlineDays: number;
+  categories: VorballCategory[];
+}
+
+export type VorballOrderStatus = 'awaiting_payment' | 'paid' | 'cancelled';
+
+export interface VorballOrder {
+  /** Reference code, e.g. `VORBALL-2026-7K3QX9` (also in the Verwendungszweck). */
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  quantityEvent: number;
+  quantitySeason: number;
+  unitPriceEvent: number;
+  unitPriceSeason: number;
+  totalAmount: number;
+  status: VorballOrderStatus;
+  /** The physical cards were handed out at HTL Leonding. */
+  pickedUp: boolean;
+  createdAt: string;
+  paidAt?: string;
+  paymentMethod?: PaymentMethod;
+  pickedUpAt?: string;
+  /** Only while unpaid. */
+  paymentDueAt?: string;
+  /** Transfer details while not cancelled. */
+  payment?: Payment;
+}
+
+export interface CreateVorballOrderRequest {
+  firstName: string;
+  lastName: string;
+  email: string;
+  quantityEvent: number;
+  quantitySeason: number;
+  consent: boolean;
+}
+
+/** `GET admin/vorball/stats` (never mixed with the Maturaball's stats). */
+export interface VorballStats {
+  paidRevenue: number;
+  pendingRevenue: number;
+  ordersPaid: number;
+  ordersAwaitingPayment: number;
+  ordersCancelled: number;
+  ordersPickedUp: number;
+  cardsPickedUp: number;
+  /** Paid cards not picked up yet. */
+  cardsToHandOut: number;
+  categories: {
+    type: VorballCategoryType;
+    name: string;
+    price: number;
+    capacity: number;
+    paid: number;
+    awaitingPayment: number;
+    remaining: number;
+    paidRevenue: number;
+    pendingRevenue: number;
+  }[];
+}

@@ -1,11 +1,23 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { AuthService } from '../core/auth.service';
-import { AdminStore, AdminTab, AdminView, SALE_MODE_LABELS } from '../core/admin.store';
+import {
+  AdminStore,
+  AdminTab,
+  AdminView,
+  SALE_MODE_LABELS,
+  VorballView,
+} from '../core/admin.store';
 import { count, dateOnly, dateTime, money, paymentMethodText, ticketSummary } from '../core/format';
 import { HALL_OUTLINES } from '../core/hall-outlines';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
-import { Order, OrderStatus, PresaleInviteResult, SaleMode } from '../core/models';
+import {
+  Order,
+  OrderStatus,
+  PresaleInviteResult,
+  SaleMode,
+  VorballOrderStatus,
+} from '../core/models';
 import { ToastService } from '../core/toast.service';
 import { FooterComponent } from '../layout/footer.component';
 import { HeaderComponent } from '../layout/header.component';
@@ -445,6 +457,193 @@ type SeatState = { order: Order; status: OrderStatus };
                 </p>
               </section>
             }
+            @case ('vorball') {
+              <p class="admin-notice vorball-admin-notice">
+                <svg ballIcon="info"></svg> Vorball am {{ vorballDay }} im Empire – eigenes
+                Kontingent, eigene Umsätze. Physische Karten, Ausgabe an der HTL Leonding.
+              </p>
+              @if (admin.vorballStats(); as v) {
+                <div class="metrics finance-kpis vorball-kpis">
+                  <article class="metric kpi kpi-paid">
+                    <svg ballIcon="check"></svg>
+                    <span class="metric-label">Bezahlt</span>
+                    <strong>{{ money(v.paidRevenue) }}</strong>
+                    <small>{{ orders(v.ordersPaid) }}</small>
+                  </article>
+                  <article class="metric kpi kpi-pending">
+                    <svg ballIcon="clock"></svg>
+                    <span class="metric-label">Zahlung offen</span>
+                    <strong>{{ money(v.pendingRevenue) }}</strong>
+                    <small>{{ orders(v.ordersAwaitingPayment) }}</small>
+                  </article>
+                  <article class="metric kpi">
+                    <svg ballIcon="ticket"></svg>
+                    <span class="metric-label">Restkarten</span>
+                    <ul class="kpi-missing vorball-stock">
+                      @for (c of v.categories; track c.type) {
+                        <li>
+                          <b>{{ count(c.remaining) }}</b> / {{ count(c.capacity) }}
+                          {{ c.type === 'event' ? 'Vorball' : 'Saison' }}
+                        </li>
+                      }
+                    </ul>
+                  </article>
+                  <article class="metric kpi">
+                    <svg ballIcon="user"></svg>
+                    <span class="metric-label">Abgeholt</span>
+                    <strong
+                      >{{ count(v.cardsPickedUp)
+                      }}<span class="kpi-of">
+                        {{ v.cardsPickedUp === 1 ? 'Karte' : 'Karten' }}</span
+                      ></strong
+                    >
+                    <small>{{ count(v.cardsToHandOut) }} bezahlt, noch auszugeben</small>
+                  </article>
+                </div>
+              } @else {
+                <div class="empty">
+                  Die Vorball-Daten konnten gerade nicht geladen werden.<br /><button
+                    class="text-link"
+                    (click)="admin.loadVorball()"
+                  >
+                    Erneut versuchen
+                  </button>
+                </div>
+              }
+              <section class="table-card admin-card vorball-orders">
+                <div class="table-toolbar">
+                  <h2>Vorball-Bestellungen</h2>
+                  <input
+                    class="search"
+                    type="search"
+                    placeholder="Name, E-Mail oder VORBALL-…"
+                    aria-label="Vorball-Bestellungen durchsuchen"
+                    [value]="admin.vorballSearch()"
+                    (input)="admin.vorballSearch.set(inputValue($event))"
+                  />
+                </div>
+                <div class="hall-tabs view-tabs" role="tablist" aria-label="Status filtern">
+                  @for (vw of vorballViews; track vw.id) {
+                    <button
+                      class="pill"
+                      role="tab"
+                      [class.active]="admin.vorballFilter() === vw.id"
+                      [attr.aria-selected]="admin.vorballFilter() === vw.id"
+                      (click)="admin.vorballFilter.set(vw.id)"
+                    >
+                      {{ vw.label }}
+                    </button>
+                  }
+                </div>
+                @if (admin.vorballFiltered().length) {
+                  <div class="table-scroll">
+                    <table class="admin-table vorball-table">
+                      <thead>
+                        <tr>
+                          <th>Bestellung</th>
+                          <th>Karten</th>
+                          <th class="num">Betrag</th>
+                          <th>Status</th>
+                          <th>Abgeholt</th>
+                          <th>Aktion</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (o of admin.vorballFiltered(); track o.id) {
+                          <tr [class.cancelled]="o.status === 'cancelled'">
+                            <td>
+                              <strong>{{ o.firstName }} {{ o.lastName }}</strong>
+                              <small>{{ o.email }}</small>
+                              <small class="mono">{{ o.id }}</small>
+                            </td>
+                            <td>
+                              <span class="qty-chips">
+                                @if (o.quantityEvent > 0) {
+                                  <span class="qty-chip">{{ o.quantityEvent }} × Vorball</span>
+                                }
+                                @if (o.quantitySeason > 0) {
+                                  <span class="qty-chip seat">{{ o.quantitySeason }} × Saison</span>
+                                }
+                              </span>
+                              <small>{{ dateTime(o.createdAt) }}</small>
+                            </td>
+                            <td class="num">{{ money(o.totalAmount) }}</td>
+                            <td>
+                              <span
+                                class="badge"
+                                [class.payment]="o.status === 'awaiting_payment'"
+                                [class.paid]="o.status === 'paid'"
+                                [class.cancelled]="o.status === 'cancelled'"
+                                >{{ vorballStatus(o.status) }}</span
+                              >
+                              @if (o.paymentDueAt) {
+                                <small>fällig bis {{ dateOnly(o.paymentDueAt) }}</small>
+                              } @else if (o.paidAt) {
+                                <small
+                                  >bezahlt {{ dateOnly(o.paidAt)
+                                  }}{{ o.paymentMethod === 'cash' ? ' · bar' : '' }}</small
+                                >
+                              }
+                            </td>
+                            <td>
+                              <label class="vorball-pickup">
+                                <input
+                                  type="checkbox"
+                                  [checked]="o.pickedUp"
+                                  [disabled]="o.status !== 'paid' || admin.vorballBusy()"
+                                  (change)="admin.vorballPickup(o.id, checkedValue($event))"
+                                  [attr.aria-label]="
+                                    'Karten von ' + o.firstName + ' ' + o.lastName + ' abgeholt'
+                                  "
+                                />
+                                {{ o.pickedUp ? 'Abgeholt' : o.status === 'paid' ? 'Offen' : '–' }}
+                              </label>
+                              @if (o.pickedUpAt) {
+                                <small>{{ dateTime(o.pickedUpAt) }}</small>
+                              }
+                            </td>
+                            <td class="vorball-actions">
+                              @if (o.status === 'awaiting_payment') {
+                                <button
+                                  class="table-action primary"
+                                  [disabled]="admin.vorballBusy()"
+                                  (click)="admin.vorballMarkPaid(o.id, 'transfer')"
+                                >
+                                  Als bezahlt markieren
+                                </button>
+                                <button
+                                  class="table-action"
+                                  [disabled]="admin.vorballBusy()"
+                                  (click)="admin.vorballMarkPaid(o.id, 'cash')"
+                                  title="Bar an der HTL bezahlt"
+                                >
+                                  Bar
+                                </button>
+                              }
+                              @if (o.status !== 'cancelled' && !o.pickedUp) {
+                                <button
+                                  class="table-action"
+                                  [disabled]="admin.vorballBusy()"
+                                  (click)="cancelVorball(o.id)"
+                                >
+                                  Stornieren
+                                </button>
+                              }
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                } @else {
+                  <div class="empty">Keine Vorball-Bestellungen für diese Auswahl.</div>
+                }
+                <p class="table-count">
+                  {{ admin.vorballFiltered().length }} von {{ admin.vorballOrders().length }}
+                  Vorball-Bestellungen
+                </p>
+              </section>
+            }
             @case ('presale') {
               <div class="tools-grid presale-grid">
                 <section class="chart-card admin-card">
@@ -619,6 +818,32 @@ export class AdminPage {
   readonly modal = inject(ModalService);
   private readonly toast = inject(ToastService);
 
+  readonly vorballDay = '27.02.';
+  readonly vorballViews: { id: VorballView; label: string }[] = [
+    { id: 'all', label: 'Alle' },
+    { id: 'awaiting_payment', label: 'Zahlung offen' },
+    { id: 'paid', label: 'Bezahlt' },
+    { id: 'pickup', label: 'Abholung offen' },
+    { id: 'cancelled', label: 'Storniert' },
+  ];
+
+  vorballStatus(status: VorballOrderStatus): string {
+    return { awaiting_payment: 'Zahlung offen', paid: 'Bezahlt', cancelled: 'Storniert' }[status];
+  }
+
+  inputValue(event: Event): string {
+    return (event.target as HTMLInputElement).value;
+  }
+
+  checkedValue(event: Event): boolean {
+    return (event.target as HTMLInputElement).checked;
+  }
+
+  cancelVorball(id: string): void {
+    if (confirm(`Vorball-Bestellung ${id} wirklich stornieren? Die Karten werden wieder frei.`))
+      void this.admin.vorballCancel(id);
+  }
+
   readonly saleModes: { id: SaleMode; label: string; hint: string }[] = [
     {
       id: 'COMING_SOON',
@@ -696,6 +921,7 @@ export class AdminPage {
     { id: 'orders', icon: 'ticket', label: 'Bestellungen' },
     { id: 'seats', icon: 'seat', label: 'Sitzplätze & Preise' },
     { id: 'presale', icon: 'mail', label: 'Presale' },
+    { id: 'vorball', icon: 'calendar', label: 'Vorball' },
     { id: 'tools', icon: 'download', label: 'Werkzeuge' },
   ];
   readonly views: { id: AdminView; label: string }[] = [
@@ -713,6 +939,7 @@ export class AdminPage {
         orders: 'Bestellungen im Blick.',
         seats: 'Saal & Preise.',
         presale: 'Maturanten-Presale.',
+        vorball: 'Vorball im Empire.',
         tools: 'Werkzeuge.',
       })[this.admin.tab()],
   );

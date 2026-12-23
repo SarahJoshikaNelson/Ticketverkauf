@@ -68,6 +68,40 @@ public interface BallConfig {
     }
 
 
+    /** Vorball (pre-ball) at the Empire: a separate shop with physical cards only. */
+    Vorball vorball();
+
+    interface Vorball {
+        /** Date of the Vorball (Vienna). */
+        @WithDefault("2027-02-27")
+        java.time.LocalDate date();
+
+        @WithDefault("Empire")
+        String venue();
+
+        /** Vorball-Ticket (entry on the Vorball evening), in euros. */
+        @WithDefault("8.00")
+        BigDecimal priceEvent();
+
+        /** Empire-Saison-Ticket (one entry during the Empire season), in euros. */
+        @WithDefault("10.00")
+        BigDecimal priceSeason();
+
+        @WithDefault("1000")
+        int capacityEvent();
+
+        @WithDefault("500")
+        int capacitySeason();
+
+        /** Cards per order, both kinds together. */
+        @WithDefault("10")
+        int maxPerOrder();
+
+        /** Prefix of the reference code, e.g. {@code VORBALL-2026} → {@code VORBALL-2026-7K3QX9}. */
+        @WithDefault("VORBALL-2026")
+        String referencePrefix();
+    }
+
     /** Sale mode at start ({@code SALE_MODE}); the admin panel can switch it at runtime. */
     Sale sale();
 

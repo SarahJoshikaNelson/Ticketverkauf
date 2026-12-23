@@ -1636,3 +1636,96 @@ button.admin-alert.quiet:hover {
   display: inline-block;
   margin-top: 12px;
 }
+
+/* Vorball am Empire: visibly a different event than the Maturaball */
+.vorball-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--yellow);
+  color: var(--primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.vorball-badge svg {
+  width: 15px;
+  height: 15px;
+}
+.vorball-head h1 {
+  margin-top: 16px;
+}
+.vorball-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  max-width: 720px;
+  background: #fff6e5;
+  border-color: #f5ddae;
+}
+.vorball-notice svg {
+  flex: none;
+  margin-top: 3px;
+}
+.vorball-form-panel {
+  margin-top: 22px;
+}
+.vorball-empty {
+  margin-bottom: 70px;
+}
+.vorball-confirmation {
+  max-width: 760px;
+  margin-bottom: 70px;
+}
+.vorball-confirmation h3 {
+  margin-top: 28px;
+}
+.vorball-ref {
+  font-size: 1.05rem;
+  color: var(--primary);
+}
+.vorball-cart {
+  margin: 22px 0 0;
+  padding: 16px 18px;
+  background: var(--soft);
+  border-radius: 3px;
+}
+.vorball-cart .cart-row {
+  font-variant-numeric: tabular-nums;
+}
+.vorball-cart-total {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 8px;
+  font-weight: 600;
+}
+.vorball-kpis {
+  margin-bottom: 0;
+}
+.vorball-stock {
+  margin-top: 4px;
+}
+.vorball-admin-notice svg {
+  flex: none;
+}
+.vorball-table tr.cancelled td {
+  color: var(--muted);
+}
+.vorball-pickup {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.vorball-pickup input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--primary);
+}
+.vorball-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}

@@ -23,6 +23,10 @@ import {
   PresaleValidation,
   SaleMode,
   TableSeats,
+  CreateVorballOrderRequest,
+  VorballAvailability,
+  VorballOrder,
+  VorballStats,
 } from './models';
 
 /**
@@ -146,6 +150,59 @@ export class ApiService {
         this.http.post<PresaleInviteResult[]>(`${this.base}/admin/presale/invite`, { text }),
       ),
     );
+  }
+
+  // ---- Vorball am Empire (separate shop) ----------------------------------------------------------
+
+  vorballAvailability(): Promise<VorballAvailability> {
+    return this.call(
+      firstValueFrom(this.http.get<VorballAvailability>(`${this.base}/vorball/availability`)),
+    );
+  }
+
+  createVorballOrder(
+    body: CreateVorballOrderRequest,
+    idempotencyKey: string,
+  ): Promise<VorballOrder> {
+    return this.call(
+      firstValueFrom(
+        this.http.post<VorballOrder>(`${this.base}/vorball/orders`, body, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        }),
+      ),
+    );
+  }
+
+  adminVorballOrders(): Promise<VorballOrder[]> {
+    return this.call(
+      firstValueFrom(this.http.get<VorballOrder[]>(`${this.base}/admin/vorball/orders`)),
+    );
+  }
+
+  adminVorballStats(): Promise<VorballStats> {
+    return this.call(
+      firstValueFrom(this.http.get<VorballStats>(`${this.base}/admin/vorball/stats`)),
+    );
+  }
+
+  vorballMarkPaid(id: string, method: PaymentMethod): Promise<VorballOrder> {
+    const url = `${this.base}/admin/vorball/orders/${encodeURIComponent(id)}/paid`;
+    return this.call(firstValueFrom(this.http.post<VorballOrder>(url, {}, { params: { method } })));
+  }
+
+  /** The physical cards were handed out at HTL (`false` takes a mis-click back). */
+  vorballPickup(id: string, pickedUp: boolean): Promise<VorballOrder> {
+    const url = `${this.base}/admin/vorball/orders/${encodeURIComponent(id)}/pickup`;
+    return this.call(
+      firstValueFrom(
+        this.http.post<VorballOrder>(url, {}, { params: { pickedUp: String(pickedUp) } }),
+      ),
+    );
+  }
+
+  vorballCancel(id: string): Promise<VorballOrder> {
+    const url = `${this.base}/admin/vorball/orders/${encodeURIComponent(id)}/cancel`;
+    return this.call(firstValueFrom(this.http.post<VorballOrder>(url, {})));
   }
 
   presaleTokens(): Promise<PresaleToken[]> {

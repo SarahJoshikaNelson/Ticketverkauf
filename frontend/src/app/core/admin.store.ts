@@ -10,10 +10,14 @@ import {
   PresaleInviteResult,
   PresaleToken,
   SaleMode,
+  VorballOrder,
+  VorballStats,
 } from './models';
 import { ToastService } from './toast.service';
 
-export type AdminTab = 'overview' | 'orders' | 'seats' | 'presale' | 'tools';
+export type AdminTab = 'overview' | 'orders' | 'seats' | 'presale' | 'vorball' | 'tools';
+/** Vorball order list views. */
+export type VorballView = 'all' | 'awaiting_payment' | 'paid' | 'pickup' | 'cancelled';
 /** Order list views: all, paid, payment outstanding, e-mail unconfirmed, cancelled. */
 export type AdminView = 'all' | 'paid' | 'payment' | 'email' | 'cancelled';
 
@@ -47,9 +51,30 @@ export class AdminStore {
     () => this.presaleTokens().filter((t) => t.status === 'used').length,
   );
 
+  /** Vorball tab (loaded when the tab opens; separate from the Maturaball's orders and stats). */
+  readonly vorballOrders = signal<VorballOrder[]>([]);
+  readonly vorballStats = signal<VorballStats | null>(null);
+  readonly vorballSearch = signal('');
+  readonly vorballFilter = signal<VorballView>('all');
+  readonly vorballBusy = signal(false);
+  readonly vorballFiltered = computed(() => {
+    const q = this.vorballSearch().trim().toLowerCase();
+    const view = this.vorballFilter();
+    return this.vorballOrders().filter((o) => {
+      if (view === 'pickup' && !(o.status === 'paid' && !o.pickedUp)) return false;
+      if (view !== 'all' && view !== 'pickup' && o.status !== view) return false;
+      if (!q) return true;
+      return [o.id, o.email, `${o.firstName} ${o.lastName}`].some((v) =>
+        v.toLowerCase().includes(q),
+      );
+    });
+  });
+
   constructor() {
     effect(() => {
-      if (this.tab() === 'presale') untracked(() => void this.loadPresale());
+      const tab = this.tab();
+      if (tab === 'presale') untracked(() => void this.loadPresale());
+      if (tab === 'vorball') untracked(() => void this.loadVorball());
     });
     // Logged out (button, 401 or inactivity): forget the customer data held in memory.
     const auth = inject(AuthService);
@@ -60,6 +85,8 @@ export class AdminStore {
           this.finance.set(null);
           this.presaleTokens.set([]);
           this.inviteResults.set(null);
+          this.vorballOrders.set([]);
+          this.vorballStats.set(null);
         });
     });
   }
@@ -76,6 +103,64 @@ export class AdminStore {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /** Vorball orders and stats together; never rejects. */
+  async loadVorball(): Promise<boolean> {
+    try {
+      const [orders, stats] = await Promise.all([
+        this.api.adminVorballOrders(),
+        this.api.adminVorballStats(),
+      ]);
+      this.vorballOrders.set(orders);
+      this.vorballStats.set(stats);
+      return true;
+    } catch (err) {
+      const e = ApiError.from(err);
+      this.toast.show(e.status === 0 ? NETWORK_ERROR_MESSAGE : e.message);
+      return false;
+    }
+  }
+
+  vorballMarkPaid(id: string, method: PaymentMethod): Promise<boolean> {
+    return this.mutateVorball(
+      () => this.api.vorballMarkPaid(id, method),
+      'Zahlung erfasst. Die „Karte abholbereit“-E-Mail wurde verschickt.',
+    );
+  }
+
+  vorballPickup(id: string, pickedUp: boolean): Promise<boolean> {
+    return this.mutateVorball(
+      () => this.api.vorballPickup(id, pickedUp),
+      pickedUp ? 'Als abgeholt markiert.' : 'Abholung zurückgenommen.',
+    );
+  }
+
+  vorballCancel(id: string): Promise<boolean> {
+    return this.mutateVorball(
+      () => this.api.vorballCancel(id),
+      'Vorball-Bestellung storniert, Karten wieder frei.',
+    );
+  }
+
+  private async mutateVorball(
+    call: () => Promise<VorballOrder>,
+    success: string,
+  ): Promise<boolean> {
+    if (this.vorballBusy()) return false;
+    this.vorballBusy.set(true);
+    try {
+      await call();
+      this.toast.show(success);
+      return true;
+    } catch (err) {
+      const e = ApiError.from(err);
+      this.toast.show(e.status === 0 ? NETWORK_ERROR_MESSAGE : e.message);
+      return false;
+    } finally {
+      await this.loadVorball();
+      this.vorballBusy.set(false);
     }
   }
 
