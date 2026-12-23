@@ -5,6 +5,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.acme.ball.entity.Ticket;
 import org.acme.ball.entity.TicketCounter;
 import org.acme.ball.entity.TicketOrder;
@@ -31,6 +32,11 @@ public class TicketRepository implements PanacheRepository<Ticket> {
                 where t.order.id in :ids order by t.order.id, t.position""", Ticket.class)
             .setParameter("ids", orderIds)
             .getResultList();
+    }
+
+    /** Row-locks only the ticket, so parallel scans of one code are checked one after the other. */
+    public Optional<Ticket> findByTokenForUpdate(String token) {
+        return find("qrToken", token).withLock(LockModeType.PESSIMISTIC_WRITE).firstResultOptional();
     }
 
     public TicketCounter lockCounter() {

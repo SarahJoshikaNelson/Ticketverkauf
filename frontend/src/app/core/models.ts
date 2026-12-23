@@ -93,6 +93,8 @@ export interface Me {
   email?: string;
   /** The account's e-mail is listed in ADMIN_USERS (checked by the backend). */
   isAdmin: boolean;
+  /** Door staff: listed in SCANNER_USERS or ADMIN_USERS (checked by the backend). */
+  isScanner?: boolean;
   /** Signed in and the one 23 € student ticket not used yet. */
   canBuyStudentTicket: boolean;
 }
@@ -166,6 +168,21 @@ export interface TableLayout {
   right: number;
   bottom: number;
   left: number;
+}
+
+/** Outcome of a ticket scan at the entrance. */
+export type CheckInResult = 'valid' | 'already_used' | 'cancelled' | 'unknown';
+
+/** Answer to a scan; `unknown` carries only the result. */
+export interface CheckIn {
+  result: CheckInResult;
+  ticketNumber?: string;
+  category?: TicketType;
+  /** Only seated tickets. */
+  seatLabel?: string;
+  name?: string;
+  /** When the ticket was let in (for `already_used`: the first scan). */
+  checkedInAt?: string;
 }
 
 export interface Inventory {

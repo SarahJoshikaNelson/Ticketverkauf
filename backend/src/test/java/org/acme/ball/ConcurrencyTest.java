@@ -282,6 +282,29 @@ class ConcurrencyTest {
     }
 
     @Test
+    void parallelScansOfOneTicketCheckInExactlyOnce() throws Exception {
+        Result order = post("/api/orders", standing("einlass@example.invalid", 1), null, false);
+        String id = order.body().path("id").asText();
+        assertEquals(200, post("/api/orders/" + id + "/verify?t=" + order.body().path("accessToken").asText(),
+            null, null, false).status());
+        assertEquals(200, post("/api/admin/orders/" + id + "/payment", null, null, true).status());
+        String qrToken = QuarkusTransaction.requiringNew().call(() ->
+            em.createQuery("select t.qrToken from Ticket t", String.class).getSingleResult());
+
+        List<Callable<Result>> tasks = new ArrayList<>();
+        for (int i = 0; i < THREADS; i++) {
+            tasks.add(() -> post("/api/scanner/check-in", Map.of("token", qrToken), null, true));
+        }
+        List<Result> results = race(tasks);
+
+        assertEquals(THREADS, count(results, 200), results.toString());
+        assertEquals(1, results.stream().filter(r -> "valid".equals(r.body().path("result").asText())).count(),
+            "exactly one scan gets in");
+        assertEquals(THREADS - 1,
+            results.stream().filter(r -> "already_used".equals(r.body().path("result").asText())).count());
+    }
+
+    @Test
     void confirmingCancellingAndExpiringAtTheSameTimeNeverDeadlocks() throws Exception {
         // Six seated orders whose holds are all "expired" for the cleanup running in parallel.
         List<String> ids = new ArrayList<>();

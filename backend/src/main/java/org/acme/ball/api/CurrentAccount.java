@@ -14,8 +14,8 @@ import org.eclipse.microprofile.jwt.JsonWebToken;
 /**
  * The caller's verified Keycloak account, if any. Authentication is lazy
  * ({@code quarkus.http.auth.proactive=false}): the shop is public, so a missing, expired or invalid
- * token simply means "guest" here instead of a 401. Only {@code /api/admin/*} requires a valid
- * token (HTTP permission in application.properties).
+ * token simply means "guest" here instead of a 401. Only {@code /api/admin/*} and
+ * {@code /api/scanner/*} require a valid token (HTTP permissions in application.properties).
  */
 @RequestScoped
 public class CurrentAccount {
@@ -70,8 +70,17 @@ public class CurrentAccount {
 
     /** E-mail listed in {@code ADMIN_USERS} (see {@link AdminUsersAugmentor}). */
     public boolean isAdmin() {
+        return hasRole(AdminUsersAugmentor.ROLE);
+    }
+
+    /** E-mail listed in {@code SCANNER_USERS} or {@code ADMIN_USERS} (see {@link AdminUsersAugmentor}). */
+    public boolean isScanner() {
+        return hasRole(AdminUsersAugmentor.SCANNER_ROLE);
+    }
+
+    private boolean hasRole(String role) {
         SecurityIdentity id = identity();
-        return id != null && !id.isAnonymous() && id.hasRole(AdminUsersAugmentor.ROLE);
+        return id != null && !id.isAnonymous() && id.hasRole(role);
     }
 
     private static String claim(JsonWebToken jwt, String name) {
