@@ -56,7 +56,7 @@ class SeatHoldTest {
 
     private static ValidatableResponse order(String client, List<Map<String, Integer>> tables) {
         Map<String, Object> body = new HashMap<>(Map.of("name", "Gast", "email", "gast@example.invalid",
-            "mode", "guest", "type", "seated", "qty", 0, "tables", tables, "consent", true, "printed", false));
+            "mode", "guest", "standingQty", 1, "tables", tables, "consent", true, "printed", false));
         if (client != null) {
             body.put("clientToken", client);
         }
@@ -91,7 +91,7 @@ class SeatHoldTest {
     void theHolderGetsHerHeldSeatsAndTheHoldBecomesTheReservation() {
         hold(ANNA, List.of(table(1, 150, 2))).statusCode(200);
         hold(BEN, List.of(table(1, 150, 2))).statusCode(200);
-        order(ANNA, List.of(table(1, 150, 2))).statusCode(201).body("qty", equalTo(2))
+        order(ANNA, List.of(table(1, 150, 2))).statusCode(201).body("qty", equalTo(3)).body("seatedQty", equalTo(2))
             .body("seats.seat", contains(1, 2));
         // Now reserved by the order: taken for everyone, Anna included.
         assertEquals(4, occupiedFor(ANNA).size());
@@ -124,6 +124,7 @@ class SeatHoldTest {
         hold(ANNA, List.of(table(0, 2, 1), table(0, 2, 1))).statusCode(400);
         hold(ANNA, List.of(table(0, 2, 0))).statusCode(400);
         hold(ANNA, List.of(table(0, 1, 1))).statusCode(400).body("code", equalTo("INVALID_SEATS"));
-        hold(ANNA, List.of(table(0, 2, 7))).statusCode(400);
+        // More than 10 seats per order
+        hold(ANNA, List.of(table(0, 2, 11))).statusCode(400);
     }
 }

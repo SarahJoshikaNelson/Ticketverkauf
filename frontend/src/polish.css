@@ -1579,3 +1579,316 @@ button.admin-alert.quiet:hover {
 .order-dates .paid-on {
   color: #2b632c;
 }
+
+/* Maturanten presale: admin tab and the locked booking page */
+.presale-grid {
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+.presale-grid .card-title {
+  width: 100%;
+}
+.presale-grid .view-tabs {
+  margin: 0 0 14px;
+}
+.presale-grid .tool-text {
+  flex: none;
+}
+.presale-invite {
+  width: 100%;
+}
+.presale-invite .field {
+  margin-top: 0;
+}
+.presale-invite textarea {
+  width: 100%;
+  min-height: 132px;
+  resize: vertical;
+  border: 1px solid #d9c9cd;
+  padding: 12px 14px;
+  border-radius: 3px;
+  color: var(--primary);
+  background: white;
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.presale-invite-result {
+  margin: 16px 0 6px;
+}
+.presale-invite-problems {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.8rem;
+  color: var(--red);
+}
+.presale-tokens .table-toolbar span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.presale-tokens .badge {
+  font-variant-numeric: tabular-nums;
+}
+.presale-locked {
+  margin-bottom: 70px;
+  line-height: 1.7;
+}
+.presale-locked .text-link {
+  display: inline-block;
+  margin-top: 12px;
+}
+
+/* Vorball am Empire: visibly a different event than the Maturaball */
+.vorball-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--yellow);
+  color: var(--primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.vorball-badge svg {
+  width: 15px;
+  height: 15px;
+}
+.vorball-head h1 {
+  margin-top: 16px;
+}
+.vorball-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  max-width: 720px;
+  background: #fff6e5;
+  border-color: #f5ddae;
+}
+.vorball-notice svg {
+  flex: none;
+  margin-top: 3px;
+}
+.vorball-form-panel {
+  margin-top: 22px;
+}
+.vorball-empty {
+  margin-bottom: 70px;
+}
+.vorball-confirmation {
+  max-width: 760px;
+  margin-bottom: 70px;
+}
+.vorball-confirmation h3 {
+  margin-top: 28px;
+}
+.vorball-ref {
+  font-size: 1.05rem;
+  color: var(--primary);
+}
+.vorball-cart {
+  margin: 22px 0 0;
+  padding: 16px 18px;
+  background: var(--soft);
+  border-radius: 3px;
+}
+.vorball-cart .cart-row {
+  font-variant-numeric: tabular-nums;
+}
+.vorball-cart-total {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 8px;
+  font-weight: 600;
+}
+.vorball-kpis {
+  margin-bottom: 0;
+}
+.vorball-stock {
+  margin-top: 4px;
+}
+.vorball-admin-notice svg {
+  flex: none;
+}
+.vorball-table tr.cancelled td {
+  color: var(--muted);
+}
+.vorball-pickup {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.vorball-pickup input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--primary);
+}
+.vorball-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* ---- HTL student ticket offer (step 1) ------------------------------------------------------ */
+
+.student-offer {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 14px 16px;
+  margin-top: 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: #fff;
+  font-variant-numeric: tabular-nums;
+  transition:
+    border-color var(--dur, 0.2s) var(--ease-out, ease),
+    background-color var(--dur, 0.2s) var(--ease-out, ease);
+}
+.student-offer.active {
+  border-color: var(--primary);
+  background: #fcf3f4;
+}
+.student-offer.used {
+  background: var(--surface-sunken, var(--soft));
+}
+.student-offer.used .student-offer-price {
+  opacity: 0.55;
+}
+.student-offer-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #f4e8eb;
+  color: var(--primary);
+}
+.student-offer-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.student-offer-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.student-offer-text strong {
+  font-size: 0.95rem;
+}
+.student-offer-text span {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.student-offer-price {
+  display: grid;
+  justify-items: end;
+  line-height: 1.15;
+}
+.student-offer-price s {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.student-offer-price b {
+  font-family: var(--display);
+  font-size: 1.35rem;
+  font-weight: 400;
+  color: var(--primary);
+}
+/* iOS-style switch around a real checkbox (keyboard and screen readers keep working) */
+.switch {
+  position: relative;
+  display: inline-flex;
+  width: 46px;
+  height: 28px;
+  flex: none;
+  cursor: pointer;
+}
+.switch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.switch-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #d9c9cd;
+  transition: background-color var(--dur, 0.2s) var(--ease-out, ease);
+}
+.switch-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+  transition: transform var(--dur, 0.2s) var(--ease-out, ease);
+}
+.switch input:checked + .switch-track {
+  background: var(--primary);
+}
+.switch input:checked + .switch-track::after {
+  transform: translateX(18px);
+}
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--yellow);
+  outline-offset: 2px;
+}
+@media (max-width: 650px) {
+  .student-offer {
+    grid-template-columns: auto 1fr auto;
+  }
+  .student-offer-text {
+    grid-column: 2 / -1;
+  }
+  .student-offer-price {
+    grid-column: 2;
+    justify-items: start;
+    grid-auto-flow: column;
+    align-items: baseline;
+    gap: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .student-offer,
+  .switch-track,
+  .switch-track::after {
+    transition: none;
+  }
+}
+
+/* ---- Seats as a surcharge: per-hall prices, locked plan without a ticket -------------------- */
+
+.price-from {
+  font-family: var(--body);
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-right: 2px;
+}
+.seats-locked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.seats-locked span {
+  flex: 1 1 240px;
+}
+.hall-plan.locked {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.hall-price {
+  display: inline-block;
+  margin-right: 10px;
+  white-space: nowrap;
+}

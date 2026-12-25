@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ApiService } from './api.service';
 import { dateAtTime, viennaDatePlusDays } from './format';
-import { AppConfig, PresaleStatus } from './models';
+import { AppConfig, PresaleStatus, SaleMode } from './models';
 
 /** Used when the backend cannot be reached (also in SUPPORT_EMAIL's own fallback). */
 export const SUPPORT_EMAIL_FALLBACK = 'nelsonsarahjoshika@gmail.com';
@@ -26,6 +26,9 @@ export class ConfigStore {
   readonly clientId = computed(
     () => this.data()?.keycloakClientId ?? 'maturaball-ticketverwaltung-frontend',
   );
+
+  /** Who may buy right now (switched in the admin panel). */
+  readonly saleMode = computed<SaleMode>(() => this.data()?.saleMode ?? 'PUBLIC');
 
   readonly presaleStatus = computed<PresaleStatus>(() => {
     const d = this.data();

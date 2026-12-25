@@ -27,7 +27,7 @@ describe('Shop: optional HTL login via the two-column choice', () => {
       ],
     });
     const inv = inventoryFor(seedOrders());
-    inv.prices = { standing: 25, seated: 45, standingStudent: 23 };
+    inv.prices = { standing: 25, standingStudent: 23, evening: 32, seats: [45, 45, 45] };
     TestBed.inject(InventoryStore).data.set(inv);
   });
 
@@ -107,6 +107,43 @@ describe('Shop: optional HTL login via the two-column choice', () => {
     expect(text(el.querySelector('.summary-total')!)).toContain('€ 48,00');
   });
 
+  it('shows the HTL student ticket as its own offer: login teaser for guests, a switch when signed in', () => {
+    const guest = renderShop();
+    const offer = () => guest.el.querySelector('.student-offer')!;
+    expect(text(offer())).toContain('HTL-Schüler-Ticket');
+    expect(text(offer().querySelector('.student-offer-price')!)).toBe('€ 25,00€ 23,00');
+    expect(text(offer().querySelector('button')!)).toBe('HTL-Login');
+    expect(offer().querySelector('[role="switch"]')).toBeNull();
+    guest.fixture.destroy();
+
+    signIn();
+    const student = renderShop();
+    const booking = TestBed.inject(BookingStore);
+    booking.setStandingQty(2);
+    student.fixture.detectChanges();
+    const card = student.el.querySelector('.student-offer')!;
+    const toggle = card.querySelector<HTMLInputElement>('input[role="switch"]')!;
+    expect(toggle.checked).toBe(true);
+    expect(card.classList.contains('active')).toBe(true);
+    expect(text(student.el.querySelector('.summary-total')!)).toContain('€ 48,00');
+    toggle.click();
+    student.fixture.detectChanges();
+    expect(card.classList.contains('active')).toBe(false);
+    expect(text(student.el.querySelector('.summary-total')!)).toContain('€ 50,00');
+  });
+
+  it('locks the seat plan until at least one standard ticket is in the cart', () => {
+    const { fixture, el } = renderShop();
+    expect(el.querySelector('.seats-locked')).not.toBeNull();
+    expect(el.querySelector('.hall-plan')!.classList.contains('locked')).toBe(true);
+    expect(el.querySelectorAll('.fp-hit:not(:disabled)').length).toBe(0);
+    el.querySelector<HTMLButtonElement>('.seats-locked button')!.click();
+    fixture.detectChanges();
+    expect(TestBed.inject(BookingStore).draft().standingQty).toBe(1);
+    expect(el.querySelector('.seats-locked')).toBeNull();
+    expect(el.querySelectorAll('.fp-hit:not(:disabled)').length).toBeGreaterThan(0);
+  });
+
   it('combines standard tickets and seats: both cards selected, one cart, inline edits', () => {
     const booking = TestBed.inject(BookingStore);
     const { fixture, el } = renderShop();
@@ -133,7 +170,7 @@ describe('Shop: optional HTL login via the two-column choice', () => {
     expect(cards.map((c) => c.classList.contains('selected'))).toEqual([true, true]);
     expect(text(cards[1].querySelector('.kind-action span')!)).toBe('2 Plätze gewählt');
     const heads = [...el.querySelectorAll('.cart-head')].map((h) => text(h.firstElementChild!));
-    expect(heads).toEqual(['Standard-Ticket', 'Sitzplatz-Ticket']);
+    expect(heads).toEqual(['Standard-Ticket', 'Sitzplatz']);
     expect(el.querySelectorAll('.cart-group .cart-remove').length).toBe(3); // all standard + 2 tables
     // Seats: hall name once as subtitle, one "Tisch · n Plätze" line per table, price and × per line
     expect(text(el.querySelector('.cart-sub')!)).toBe('Festsaal');
@@ -155,15 +192,15 @@ describe('Shop: optional HTL login via the two-column choice', () => {
     expect(button().disabled).toBe(false);
     expect(text(button())).toBe('Weiter zu deinen Daten');
 
-    // Remove one table and all standard tickets right in the summary
+    // Remove one table right in the summary; the last standard ticket stays while seats are chosen
     el.querySelectorAll<HTMLButtonElement>('.cart-group')[1]
       .querySelector<HTMLButtonElement>('.cart-remove')!
       .click();
     el.querySelector<HTMLButtonElement>('[aria-label="Alle Standard-Tickets entfernen"]')!.click();
     fixture.detectChanges();
-    expect(booking.draft().standingQty).toBe(0);
+    expect(booking.draft().standingQty).toBe(1);
     expect(booking.seatedQty()).toBe(1);
-    expect(text(el.querySelector('.summary-total')!)).toContain('€ 45,00');
+    expect(text(el.querySelector('.summary-total')!)).toContain('€ 70,00');
   });
 
   describe('the login dialog', () => {

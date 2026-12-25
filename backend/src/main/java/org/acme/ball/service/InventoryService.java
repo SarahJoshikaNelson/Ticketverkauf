@@ -2,7 +2,9 @@ package org.acme.ball.service;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.InventoryDto;
 import org.acme.ball.dto.TableDto;
@@ -39,9 +41,13 @@ public class InventoryService {
     public InventoryDto inventory(String clientToken) {
         TicketCategory standing = category(TicketType.STANDING);
         TicketCategory seated = category(TicketType.SEATED);
-        return new InventoryDto(tables.hallNames(),
-            new InventoryDto.Prices(pricing.regular(TicketType.STANDING), pricing.regular(TicketType.SEATED), pricing.student()),
+        List<String> halls = tables.hallNames();
+        List<String> sellable = tables.sellableHallNames();
+        List<BigDecimal> seatPrices = halls.stream().map(h -> sellable.contains(h) ? pricing.seat(h) : null).toList();
+        return new InventoryDto(halls,
+            new InventoryDto.Prices(pricing.standard(), pricing.student(), pricing.evening(), seatPrices),
             standing.quota, tables.layout().stream().map(InventoryService::toDto).toList(), config.maxPerOrder(),
+            config.maxSeatsPerOrder(),
             orders.activeQuantity(TicketType.STANDING), seats.occupied(Instant.now(), clientToken), config.printedTicketFee());
     }
 

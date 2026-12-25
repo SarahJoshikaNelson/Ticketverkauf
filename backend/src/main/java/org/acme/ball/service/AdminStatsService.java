@@ -49,7 +49,7 @@ public class AdminStatsService {
         int paid = tickets(all, type, OrderStatus.PAID);
         int payment = tickets(all, type, OrderStatus.PAYMENT);
         int email = tickets(all, type, OrderStatus.EMAIL);
-        return new AdminStatsDto.Category(type, c.name, eur(pricing.regular(type)), c.quota, paid, payment, email,
+        return new AdminStatsDto.Category(type, c.name, eur(type == TicketType.STANDING ? pricing.standard() : pricing.lowestSeat()), c.quota, paid, payment, email,
             Math.max(0, c.quota - paid - payment - email),
             eur(revenue(all, type, OrderStatus.PAID)), eur(revenue(all, type, OrderStatus.PAYMENT)));
     }
@@ -63,9 +63,9 @@ public class AdminStatsService {
             if (!o.printed || o.status == OrderStatus.CANCELLED) {
                 continue;
             }
-            tickets += o.qty;
+            tickets += o.cards();
             if (o.status == OrderStatus.PAID) {
-                paidTickets += o.qty;
+                paidTickets += o.cards();
                 paid = paid.add(o.printFee);
             } else if (o.status == OrderStatus.PAYMENT) {
                 pending = pending.add(o.printFee);
@@ -95,7 +95,7 @@ public class AdminStatsService {
                 continue;
             }
             if (type == TicketType.SEATED) {
-                total = total.add(times(o.seatedUnitPrice, o.seatedQty));
+                total = total.add(o.seatedAmountOrZero());
             } else {
                 total = total.add(times(o.standingUnitPrice, o.standingQty - o.studentTickets))
                     .add(times(o.studentUnitPrice, o.studentTickets));

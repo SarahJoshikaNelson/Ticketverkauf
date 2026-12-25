@@ -8,11 +8,12 @@ import { ToastService } from './core/toast.service';
 import { Order } from './core/models';
 import { SessionService } from './core/session.service';
 import { AccountPage } from './pages/account.page';
-import { AdminPage } from './pages/admin.page';
 import { BookingPage } from './pages/booking.page';
 import { GalleryPage } from './pages/gallery.page';
 import { HomePage } from './pages/home.page';
 import { OrderPage, OrderResult } from './pages/order.page';
+import { PresaleStore } from './core/presale.store';
+import { VorballStore } from './core/vorball.store';
 
 // Resolvers keep the current page visible until data arrives, so there is no separate loading UI.
 // They never reject: failures surface as the pages' error states.
@@ -48,6 +49,18 @@ export const myOrders: ResolveFn<Order[] | null> = async (route: ActivatedRouteS
     return null;
   }
 };
+
+/**
+ * Booking page: reloads the sale mode and checks the presale invite link (`#tickets?presale=<token>`,
+ * or the one kept in this tab). The booking page then removes the token from the address bar.
+ */
+export const presale: ResolveFn<boolean> = async (route: ActivatedRouteSnapshot) => {
+  await inject(PresaleStore).resolve(route.queryParamMap.get('presale'));
+  return true;
+};
+
+/** Vorball am Empire: its own stock and prices (independent of the Maturaball inventory). */
+const vorball: ResolveFn<boolean> = () => inject(VorballStore).load();
 
 const adminOrders: ResolveFn<boolean> = () => inject(AdminStore).load();
 
@@ -109,7 +122,15 @@ export const routes: Routes = [
     path: 'tickets',
     component: BookingPage,
     title: 'Tickets & Sitzplätze · HTL Leonding',
-    resolve: { inventory },
+    runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+    resolve: { inventory, presale },
+  },
+  {
+    path: 'vorball',
+    // Separate event: loaded on demand, so the main shop's first load stays small.
+    loadComponent: () => import('./pages/vorball.page').then((m) => m.VorballPage),
+    title: 'Vorball · 27.02. im Empire · HTL Leonding',
+    resolve: { vorball },
   },
   { path: 'gallery', component: GalleryPage, title: 'Rückblick · HTL Leonding' },
   { path: 'account', redirectTo: 'meine-tickets' },
@@ -122,7 +143,8 @@ export const routes: Routes = [
   },
   {
     path: 'admin',
-    component: AdminPage,
+    // Admins only: loaded on demand, so visitors never download the panel.
+    loadComponent: () => import('./pages/admin.page').then((m) => m.AdminPage),
     title: 'Finanzdashboard · HTL Leonding',
     canActivate: [adminGuard],
     resolve: { inventory, loaded: adminOrders },

@@ -18,7 +18,10 @@ import { IconDirective } from './icon.directive';
     '(document:keydown.escape)': 'menuOpen.set(false)',
   },
   styles: `
-    .mobile-menu, .menu-backdrop { display: none; }
+    .mobile-menu,
+    .menu-backdrop {
+      display: none;
+    }
     @media (max-width: 650px) {
       .menu-backdrop {
         display: block;
@@ -30,9 +33,14 @@ import { IconDirective } from './icon.directive';
         backdrop-filter: blur(8px);
         opacity: 0;
         visibility: hidden;
-        transition: opacity .28s ease, visibility .28s;
+        transition:
+          opacity 0.28s ease,
+          visibility 0.28s;
       }
-      .menu-backdrop.open { opacity: 1; visibility: visible; }
+      .menu-backdrop.open {
+        opacity: 1;
+        visibility: visible;
+      }
       .mobile-menu {
         display: flex;
         position: fixed;
@@ -42,25 +50,69 @@ import { IconDirective } from './icon.directive';
         height: 100dvh;
         background: var(--primary);
         border: 0;
-        padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+        padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+          max(28px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
         gap: 8px;
         overflow-y: auto;
         overscroll-behavior: contain;
         transform: translateX(100%);
         visibility: hidden;
-        transition: transform .28s cubic-bezier(.22, 1, .36, 1), visibility .28s;
+        transition:
+          transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+          visibility 0.28s;
       }
-      .mobile-menu.open { transform: translateX(0); visibility: visible; }
-      .mobile-menu-heading { display: flex; align-items: center; justify-content: space-between; padding-bottom: 28px; margin-bottom: 20px; border-bottom: 1px solid #f9e07666; }
-      .mobile-menu-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-      .mobile-menu-title strong { font: 400 1.5rem/.95 var(--accent); letter-spacing: -.025em; color: var(--yellow); }
-      .mobile-menu-title span { font: 400 .875rem/1.1 var(--display); letter-spacing: -.025em; }
-      .mobile-menu-close { flex-shrink: 0; align-self: center; }
-      .mobile-menu-close { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #ffffff40; background: transparent; color: inherit; border-radius: 6px; }
-      .mobile-menu a { padding: 16px 0; font-size: 1.2rem; border-bottom: 1px solid #ffffff23; }
+      .mobile-menu.open {
+        transform: translateX(0);
+        visibility: visible;
+      }
+      .mobile-menu-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 28px;
+        margin-bottom: 20px;
+        border-bottom: 1px solid #f9e07666;
+      }
+      .mobile-menu-title {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+      .mobile-menu-title strong {
+        font: 400 1.5rem/0.95 var(--accent);
+        letter-spacing: -0.025em;
+        color: var(--yellow);
+      }
+      .mobile-menu-title span {
+        font: 400 0.875rem/1.1 var(--display);
+        letter-spacing: -0.025em;
+      }
+      .mobile-menu-close {
+        flex-shrink: 0;
+        align-self: center;
+      }
+      .mobile-menu-close {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border: 1px solid #ffffff40;
+        background: transparent;
+        color: inherit;
+        border-radius: 6px;
+      }
+      .mobile-menu a {
+        padding: 16px 0;
+        font-size: 1.2rem;
+        border-bottom: 1px solid #ffffff23;
+      }
     }
     @media (prefers-reduced-motion: reduce) {
-      .mobile-menu, .menu-backdrop { transition: none; }
+      .mobile-menu,
+      .menu-backdrop {
+        transition: none;
+      }
     }
   `,
   template: `
@@ -70,6 +122,7 @@ import { IconDirective } from './icon.directive';
         <nav class="desktop-nav" aria-label="Hauptnavigation">
           <a href="#home" [class.active]="active() === 'home'">Ball 2027</a>
           <a href="#tickets" [class.active]="active() === 'tickets'">Tickets &amp; Sitzplätze</a>
+          <a href="#vorball" [class.active]="active() === 'vorball'">Vorball</a>
           <a href="#gallery" [class.active]="active() === 'gallery'">Rückblick</a>
           <a href="https://www.htl-leonding.at/" target="_blank" rel="noopener noreferrer"
             >Unsere HTL</a
@@ -128,12 +181,17 @@ import { IconDirective } from './icon.directive';
             <div class="mobile-menu-title">
               <strong>CARS</strong><span>5 Jahre auf der Überholspur</span>
             </div>
-            <button class="mobile-menu-close" aria-label="Menü schließen" (click)="menuOpen.set(false)">
+            <button
+              class="mobile-menu-close"
+              aria-label="Menü schließen"
+              (click)="menuOpen.set(false)"
+            >
               <svg ballIcon="close"></svg>
             </button>
           </div>
           <a href="#home">Ball 2027</a>
           <a href="#tickets">Tickets &amp; Sitzplätze</a>
+          <a href="#vorball">Vorball · 27.02. Empire</a>
           <a href="#gallery">Rückblick</a>
           @if (user()) {
             <a href="#meine-tickets">Meine Tickets</a>

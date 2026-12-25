@@ -15,9 +15,11 @@ import org.acme.ball.entity.PaymentMethod;
  * {@code accessToken}: secret that lets this browser (and e-mail links) open the order again;
  * only ever sent to someone who may see the order anyway.
  * {@code qty} = {@code standingQty} (standard tickets) + {@code seatedQty} (one per seat): an order may
- * contain both. {@code standingUnitPrice}/{@code seatedUnitPrice}: price per ticket of each kind (absent
- * when the order has none of that kind); {@code studentTickets} of the standard tickets cost
- * {@code studentUnitPrice} instead.
+ * contain both, but seats only together with at least one standard ticket (a seat is a surcharge on top
+ * of admission). {@code standingUnitPrice}: price per standard ticket (absent without); {@code studentTickets}
+ * of them cost {@code studentUnitPrice} instead. {@code seatedAmount}: all seat surcharges (absent without
+ * seats), {@code seatLines} per hall. {@code cards}: tickets issued when paid (one per standard ticket with
+ * the seats attached, plus a seat card for each seat beyond the standard tickets).
  * {@code paymentDueAt}: end of the payment deadline, while the order is unpaid (status {@code email}/{@code payment}).
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -25,6 +27,7 @@ public record OrderDto(String id, String name, String email, BookingMode mode, i
                        int seatedQty, List<SeatDto> seats, boolean printed, BigDecimal printFee, BigDecimal amount,
                        OrderStatus status, String created, String paidAt, PaymentMethod paymentMethod,
                        PaymentDto payment, List<TicketDto> tickets, String paymentDueAt,
-                       BigDecimal standingUnitPrice, BigDecimal seatedUnitPrice, int studentTickets, BigDecimal studentUnitPrice,
+                       BigDecimal standingUnitPrice, BigDecimal seatedAmount, List<SeatLineDto> seatLines,
+                       int cards, int studentTickets, BigDecimal studentUnitPrice,
                        String accessToken) {
 }

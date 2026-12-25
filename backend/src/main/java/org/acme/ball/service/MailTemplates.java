@@ -17,7 +17,9 @@ import java.util.Map;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.PaymentDto;
 import org.acme.ball.entity.Ticket;
+import org.acme.ball.entity.SeatLine;
 import org.acme.ball.entity.TicketOrder;
+import org.acme.ball.entity.VorballOrder;
 import org.acme.ball.entity.TicketType;
 
 /**
@@ -279,16 +281,182 @@ public class MailTemplates {
             text, List.of());
     }
 
+    // ---- Vorball am Empire (separate event, physical cards only) ---------------------------------
+
+    public static final String VORBALL_ORDER_SUBJECT = "Deine Vorball-Reservierung – Vorball im Empire";
+    public static final String VORBALL_PAID_SUBJECT = "Zahlung erhalten – Karte abholbereit an der HTL (Vorball)";
+    /** The rule every Vorball mail repeats. */
+    public static final String VORBALL_PICKUP_NOTE = "Physische Karte – Abholung an der HTL Leonding. "
+        + "Kein digitales Ticket / kein QR-Code.";
+
+    private String vorballDay() {
+        var d = config.vorball().date();
+        return "%02d.%02d.".formatted(d.getDayOfMonth(), d.getMonthValue());
+    }
+
+    /** "VORBALL · 27.02. · EMPIRE", so the mail is never mistaken for the Maturaball. */
+    private String vorballBadge() {
+        return AUTO_TABLE + "><tr><td style=\"background:#FFF6E5;border:1px solid #F5DDAE;"
+            + "border-radius:999px;padding:5px 12px;font:600 11px/1.2 " + FONT + ";letter-spacing:.06em;color:#8A5300"
+            + "\">VORBALL · " + esc(vorballDay()) + " · " + esc(config.vorball().venue().toUpperCase(Locale.GERMAN))
+            + "</td></tr></table>";
+    }
+
+    private String vorballPickupBox() {
+        return surface("<b style=\"color:" + INK + "\">Keine digitalen Tickets.</b> Die Karten für den Vorball sind "
+            + "physische Karten: Nach Zahlungseingang holst du sie direkt bei uns an der <b style=\"color:" + INK
+            + "\">HTL Leonding</b> ab. Es gibt kein digitales Ticket und keinen QR-Code.", "20px 0 0");
+    }
+
+    private static String vorballPositions(VorballOrder o) {
+        StringBuilder rows = new StringBuilder();
+        if (o.quantityEvent > 0) {
+            rows.append(item(o.quantityEvent + " × " + VorballService.EVENT_NAME, "à " + money(o.unitPriceEvent)
+                + " · physische Karte", "", money(o.unitPriceEvent.multiply(BigDecimal.valueOf(o.quantityEvent)))));
+        }
+        if (o.quantitySeason > 0) {
+            rows.append(item(o.quantitySeason + " × " + VorballService.SEASON_NAME, "à " + money(o.unitPriceSeason)
+                + " · 1× Eintritt während der Saison · physische Karte", "",
+                money(o.unitPriceSeason.multiply(BigDecimal.valueOf(o.quantitySeason)))));
+        }
+        rows.append("<tr><td valign=\"top\" style=\"padding:14px 16px 0 0;border-top:1px solid " + LINE + ";font:600 15px/1.4 "
+            + FONT + ";color:" + INK + "\">Gesamt</td><td align=\"right\" valign=\"top\" style=\"padding:14px 0 0;"
+            + "border-top:1px solid " + LINE + ";font:700 17px/1.4 " + FONT + ";color:" + INK + ";" + NUM
+            + "white-space:nowrap\">" + money(o.totalAmount) + "</td></tr>");
+        return TABLE + ">" + rows + "</table>";
+    }
+
+    private static String vorballPositionsText(VorballOrder o) {
+        StringBuilder t = new StringBuilder();
+        if (o.quantityEvent > 0) {
+            t.append(line(o.quantityEvent + " × " + VorballService.EVENT_NAME + " à " + money(o.unitPriceEvent),
+                money(o.unitPriceEvent.multiply(BigDecimal.valueOf(o.quantityEvent)))));
+        }
+        if (o.quantitySeason > 0) {
+            t.append(line(o.quantitySeason + " × " + VorballService.SEASON_NAME + " à " + money(o.unitPriceSeason),
+                money(o.unitPriceSeason.multiply(BigDecimal.valueOf(o.quantitySeason)))));
+        }
+        t.append("-".repeat(TEXT_WIDTH)).append("\n").append(line("Gesamt", money(o.totalAmount)));
+        return t.toString();
+    }
+
+    /** Vorball mail 1: reservation, payment details (with GiroCode) and deadline, pickup rule. */
+    public Content vorballConfirmation(VorballOrder o) {
+        String venue = config.vorball().venue();
+        String purpose = VorballService.purpose(o);
+        PaymentDto pay = payment.details(o.totalAmount, o.referenceCode, purpose);
+        String due = DATE.format(payment.dueAt(o.createdAt));
+        String total = money(o.totalAmount);
+        String event = "Vorball am " + vorballDay() + " im " + venue;
+        String html = card(vorballBadge()
+            + h1("Danke, " + esc(o.firstName) + ".")
+            + p("Deine Reservierung für den <b style=\"color:" + INK + "\">" + esc(event) + "</b> ist eingegangen. "
+                + "Achtung: Das ist der <b style=\"color:" + INK + "\">Vorball</b> – nicht der Maturaball.")
+            + muted("Reservierung " + esc(o.referenceCode), "0 0 6px")
+            + label("Deine Karten")
+            + vorballPositions(o)
+            + label("Überweisung")
+            + p("Bitte überweise <b style=\"color:" + INK + "\">" + total + "</b> bis <b style=\"color:" + INK + "\">"
+                + due + "</b> (" + payment.deadlineDays() + " Tage). Nicht rechtzeitig bezahlte Reservierungen werden "
+                + "automatisch storniert.")
+            + paymentCard(pay, purpose)
+            + vorballPickupBox()
+            + muted("Sobald deine Zahlung da ist, bekommst du eine E-Mail – dann kannst du deine Karten an der HTL "
+                + "abholen. Bitte bring deine Reservierungsnummer mit.", "20px 0 0"));
+        String text = "Danke, " + o.firstName + ".\n\n"
+            + "Deine Reservierung für den " + event + " ist eingegangen.\n"
+            + "Achtung: Das ist der VORBALL – nicht der Maturaball.\n\n"
+            + "Reservierung: " + o.referenceCode + "\n\n"
+            + section("Deine Karten")
+            + vorballPositionsText(o)
+            + "\n" + section("Überweisung")
+            + "Bitte überweise " + total + " bis " + due + " (" + payment.deadlineDays() + " Tage). Nicht rechtzeitig\n"
+            + "bezahlte Reservierungen werden automatisch storniert.\n\n"
+            + kvText("Empfänger", pay.recipient())
+            + kvText("IBAN", iban(pay.iban()))
+            + kvText("BIC", pay.bic())
+            + kvText("Betrag", total)
+            + kvText("Verwendungszweck", purpose)
+            + "\n" + VORBALL_PICKUP_NOTE + "\n"
+            + "Nach Zahlungseingang holst du deine physischen Karten direkt bei uns an der HTL Leonding ab.\n"
+            + textFooter();
+        return new Content(VORBALL_ORDER_SUBJECT + " (" + o.referenceCode + ")",
+            layout("Vorball-Reservierung", total + " bis " + due + " überweisen · " + event, List.of(html)),
+            text, List.of(new InlineImage("zahlung.png", qr.png(pay.epcQrPayload()), "epc@maturaball")));
+    }
+
+    /** Vorball mail 2: payment received, cards ready for pickup at HTL. */
+    public Content vorballPaid(VorballOrder o) {
+        String event = "Vorball am " + vorballDay() + " im " + config.vorball().venue();
+        String html = card(vorballBadge()
+            + h1("Zahlung erhalten.")
+            + p("Hallo " + esc(o.firstName) + ", deine Zahlung von <b style=\"color:" + INK + "\">"
+                + money(o.totalAmount) + "</b> für den <b style=\"color:" + INK + "\">" + esc(event) + "</b> ist "
+                + "eingegangen. Deine Karten liegen jetzt <b style=\"color:" + INK + "\">abholbereit an der HTL "
+                + "Leonding</b>.")
+            + muted("Reservierung " + esc(o.referenceCode), "0 0 6px")
+            + label("Abzuholen")
+            + vorballPositions(o)
+            + vorballPickupBox()
+            + muted("Bitte nenne bei der Abholung deinen Namen und die Reservierungsnummer " + esc(o.referenceCode)
+                + ".", "20px 0 0"));
+        String text = "Zahlung erhalten.\n\n"
+            + "Hallo " + o.firstName + ", deine Zahlung von " + money(o.totalAmount) + " für den " + event + "\n"
+            + "ist eingegangen. Deine Karten liegen jetzt abholbereit an der HTL Leonding.\n\n"
+            + "Reservierung: " + o.referenceCode + "\n\n"
+            + section("Abzuholen")
+            + vorballPositionsText(o)
+            + "\n" + VORBALL_PICKUP_NOTE + "\n"
+            + "Bitte nenne bei der Abholung deinen Namen und die Reservierungsnummer.\n"
+            + textFooter();
+        return new Content(VORBALL_PAID_SUBJECT + " (" + o.referenceCode + ")",
+            layout("Zahlung erhalten", "Deine Vorball-Karten sind abholbereit an der HTL Leonding.", List.of(html)),
+            text, List.of());
+    }
+
+    // ---- Presale invite (Maturantinnen und Maturanten) ---------------------------------------------
+
+    public static final String PRESALE_SUBJECT = "Dein exklusiver Presale-Link – Maturaball HTL Leonding";
+
+    /** The shop with the presale token: {@code <public url>/#tickets?presale=<token>}. */
+    public String presaleLink(String token) {
+        return link("tickets?presale=" + enc(token));
+    }
+
+    public Content presaleInvite(String token) {
+        String link = presaleLink(token);
+        String html = card(badge()
+            + h1("Dein Presale ist da.")
+            + p("Als Maturantin oder Maturant kannst du dir deine Tickets und Sitzplätze für den Maturaball "
+                + "schon jetzt sichern – bevor der allgemeine Verkauf startet.")
+            + button(link, "Jetzt Tickets sichern")
+            + muted("Der Link ist persönlich und gilt für <b>eine</b> Bestellung (bis zu " + config.maxPerOrder()
+                + " Tickets). Bitte nicht weitergeben.", "0 0 6px")
+            + muted("Button funktioniert nicht? <a href=\"" + esc(link) + "\" style=\"color:" + MUTED
+                + ";word-break:break-all\">" + esc(link) + "</a>", "0"));
+        String text = "Dein Presale ist da.\n\n"
+            + "Als Maturantin oder Maturant kannst du dir deine Tickets und Sitzplätze für den Maturaball\n"
+            + "schon jetzt sichern – bevor der allgemeine Verkauf startet.\n\n"
+            + "Jetzt Tickets sichern:\n" + link + "\n\n"
+            + "Der Link ist persönlich und gilt für eine Bestellung (bis zu " + config.maxPerOrder()
+            + " Tickets). Bitte nicht weitergeben.\n"
+            + textFooter();
+        return new Content(PRESALE_SUBJECT,
+            layout("Dein Presale-Link", "Sichere dir deine Maturaball-Tickets vor allen anderen.", List.of(html)),
+            text, List.of());
+    }
+
     // ---- content helpers --------------------------------------------------------------------------
 
     static final String STANDING_NAME = "Standard-Ticket";
-    static final String SEATED_NAME = "Sitzplatz-Ticket";
+    static final String SEATED_NAME = "Sitzplatz";
 
     static String categoryName(TicketType type) {
-        return type == TicketType.SEATED ? SEATED_NAME : STANDING_NAME;
+        // A SEATED ticket is a seat card for a seat beyond the order's standard tickets (no admission).
+        return type == TicketType.SEATED ? "Sitzplatzkarte (ohne Eintritt)" : STANDING_NAME;
     }
 
-    /** {@code 2 × Standard-Ticket + 3 × Sitzplatz-Ticket} (only the kinds the order has). */
+    /** {@code 2 × Standard-Ticket + 3 × Sitzplatz} (only the kinds the order has). */
     static String ticketSummary(TicketOrder order) {
         List<String> parts = new ArrayList<>();
         if (order.standingQty > 0) {
@@ -338,12 +506,13 @@ public class MailTemplates {
             rows.add(item(regular + " × " + STANDING_NAME, "à " + money(order.standingUnitPrice), "",
                 money(order.standingUnitPrice.multiply(BigDecimal.valueOf(regular)))));
         }
-        if (order.seatedQty > 0) {
-            rows.add(item(order.seatedQty + " × " + SEATED_NAME, "à " + money(order.seatedUnitPrice),
-                chips.toString(), money(order.seatedUnitPrice.multiply(BigDecimal.valueOf(order.seatedQty)))));
+        for (int i = 0; i < order.seatLines.size(); i++) {
+            SeatLine l = order.seatLines.get(i);
+            rows.add(item(l.qty + " × " + SEATED_NAME + " " + esc(l.hallName), "à " + money(l.unitPrice)
+                + " · Aufpreis zum Ticket", i == order.seatLines.size() - 1 ? chips.toString() : "", money(l.total())));
         }
         if (order.printed) {
-            rows.add(item("Gedruckte Ballkarten", order.qty + " × " + money(config.printedTicketFee())
+            rows.add(item("Gedruckte Ballkarten", order.cards() + " × " + money(config.printedTicketFee())
                 + " · zum Abholen", "", money(order.printFee)));
         }
         rows.add("<tr><td valign=\"top\" style=\"padding:14px 16px 0 0;border-top:1px solid " + LINE + ";font:600 15px/1.4 "
@@ -367,13 +536,14 @@ public class MailTemplates {
             t.append(line(regular + " × " + STANDING_NAME + " à " + money(order.standingUnitPrice),
                 money(order.standingUnitPrice.multiply(BigDecimal.valueOf(regular)))));
         }
+        for (SeatLine l : order.seatLines) {
+            t.append(line(l.qty + " × " + SEATED_NAME + " " + l.hallName + " à " + money(l.unitPrice), money(l.total())));
+        }
         if (order.seatedQty > 0) {
-            t.append(line(order.seatedQty + " × " + SEATED_NAME + " à " + money(order.seatedUnitPrice),
-                money(order.seatedUnitPrice.multiply(BigDecimal.valueOf(order.seatedQty)))));
             seatsPerTable(order).forEach(line -> t.append("    ").append(line).append("\n"));
         }
         if (order.printed) {
-            t.append(line("Gedruckte Ballkarten (" + order.qty + " × " + money(config.printedTicketFee()) + ")",
+            t.append(line("Gedruckte Ballkarten (" + order.cards() + " × " + money(config.printedTicketFee()) + ")",
                 money(order.printFee)));
         }
         t.append("-".repeat(TEXT_WIDTH)).append("\n");

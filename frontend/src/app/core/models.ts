@@ -45,8 +45,11 @@ export interface Order {
   accessToken?: string;
   /** Price per standard ticket (absent without standard tickets); `studentTickets` of them at `studentUnitPrice`. */
   standingUnitPrice?: number;
-  /** Price per seat ticket (absent without seats). */
-  seatedUnitPrice?: number;
+  /** All seat surcharges (absent without seats); per hall in `seatLines`. */
+  seatedAmount?: number;
+  seatLines?: SeatLine[];
+  /** Tickets issued when paid: one per standard ticket (seats attached), plus a seat card per extra seat. */
+  cards?: number;
   studentTickets: number;
   studentUnitPrice?: number;
   /** End of the payment deadline (ISO) while the order is unpaid (status `email`/`payment`). */
@@ -71,6 +74,39 @@ export interface Ticket {
 
 export type PresaleStatus = 'NOT_STARTED' | 'ACTIVE' | 'ENDED';
 
+/**
+ * Who may buy: nobody (`COMING_SOON`), only with a one-time presale invite link (`PRESALE`,
+ * Maturantinnen und Maturanten) or everyone (`PUBLIC`). Switched in the admin panel.
+ */
+export type SaleMode = 'COMING_SOON' | 'PRESALE' | 'PUBLIC';
+
+/** `GET presale/validate`: does not use the link up; `used` when an order already used it. */
+export interface PresaleValidation {
+  valid: boolean;
+  email?: string;
+  used: boolean;
+}
+
+/** A presale invite in the admin list. */
+export interface PresaleToken {
+  id: number;
+  email: string;
+  token: string;
+  status: 'used' | 'unused';
+  link: string;
+  createdAt: string;
+  usedAt?: string;
+  /** Booking number of the order that used the link. */
+  orderId?: string;
+}
+
+/** One address of an invite run. `resent`: the address still had an unused link, sent again. */
+export interface PresaleInviteResult {
+  email: string;
+  status: 'sent' | 'resent' | 'invalid' | 'failed';
+  message?: string;
+}
+
 /** Public settings (`GET config`). Presale times are ISO, absent when not configured. */
 export interface AppConfig {
   presaleStart?: string;
@@ -81,6 +117,8 @@ export interface AppConfig {
   /** HTL Keycloak realm and the public client the app logs in with. */
   keycloakIssuer: string;
   keycloakClientId: string;
+  /** Absent from older backends: treated as `PUBLIC` (the backend enforces the mode anyway). */
+  saleMode?: SaleMode;
 }
 
 /** Login state from `GET me` (guests: `authenticated: false`, never a 401). */
@@ -168,13 +206,34 @@ export interface TableLayout {
   left: number;
 }
 
+/** Seats of an order in one hall, with the surcharge per seat at the time of the order. */
+export interface SeatLine {
+  hall: number;
+  hallName: string;
+  qty: number;
+  unitPrice: number;
+}
+
+export interface Prices {
+  /** Admission ticket. */
+  standing: number;
+  /** One standard ticket per HTL account. */
+  standingStudent: number;
+  /** Evening box office, only shown (not sold online). */
+  evening: number;
+  /** Surcharge per seat, by hall index (`null` for a hall without sellable tables). */
+  seats: (number | null)[];
+}
+
 export interface Inventory {
   halls: string[];
-  /** Regular prices plus `standingStudent`: one standard ticket per HTL account. */
-  prices: Record<TicketType, number> & { standingStudent: number };
+  prices: Prices;
   standingCapacity: number;
   tables: TableLayout[];
+  /** Admission tickets per order. */
   maxPerOrder: number;
+  /** Seats per order, in addition to the tickets (and only with at least one standard ticket). */
+  maxSeatsPerOrder: number;
   /** Tickets held by all non-cancelled standing orders, verified or not. */
   standingReserved: number;
   occupiedSeats: Seat[];
@@ -222,4 +281,92 @@ export interface CreateOrderRequest {
   clientToken: string;
   /** One standard ticket at the student price (the server checks login and the once-per-account rule). */
   studentDiscount: boolean;
+  /** One-time presale invite token; required (and used up) while the sale mode is `PRESALE`. */
+  presaleToken?: string;
+}
+
+// ---- Vorball am Empire (separate event, physical cards only) ---------------------------------
+
+/** `event`: Vorball-Ticket (entry on the Vorball evening); `season`: Empire-Saison-Ticket (1× entry). */
+export type VorballCategoryType = 'event' | 'season';
+
+export interface VorballCategory {
+  type: VorballCategoryType;
+  name: string;
+  description: string;
+  /** Euros, from the server. */
+  price: number;
+  capacity: number;
+  /** Held by non-cancelled orders (paid or awaiting payment). */
+  reserved: number;
+  remaining: number;
+}
+
+/** `GET vorball/availability`. */
+export interface VorballAvailability {
+  /** ISO date, e.g. `2027-02-27`. */
+  date: string;
+  venue: string;
+  maxPerOrder: number;
+  paymentDeadlineDays: number;
+  categories: VorballCategory[];
+}
+
+export type VorballOrderStatus = 'awaiting_payment' | 'paid' | 'cancelled';
+
+export interface VorballOrder {
+  /** Reference code, e.g. `VORBALL-2026-7K3QX9` (also in the Verwendungszweck). */
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  quantityEvent: number;
+  quantitySeason: number;
+  unitPriceEvent: number;
+  unitPriceSeason: number;
+  totalAmount: number;
+  status: VorballOrderStatus;
+  /** The physical cards were handed out at HTL Leonding. */
+  pickedUp: boolean;
+  createdAt: string;
+  paidAt?: string;
+  paymentMethod?: PaymentMethod;
+  pickedUpAt?: string;
+  /** Only while unpaid. */
+  paymentDueAt?: string;
+  /** Transfer details while not cancelled. */
+  payment?: Payment;
+}
+
+export interface CreateVorballOrderRequest {
+  firstName: string;
+  lastName: string;
+  email: string;
+  quantityEvent: number;
+  quantitySeason: number;
+  consent: boolean;
+}
+
+/** `GET admin/vorball/stats` (never mixed with the Maturaball's stats). */
+export interface VorballStats {
+  paidRevenue: number;
+  pendingRevenue: number;
+  ordersPaid: number;
+  ordersAwaitingPayment: number;
+  ordersCancelled: number;
+  ordersPickedUp: number;
+  cardsPickedUp: number;
+  /** Paid cards not picked up yet. */
+  cardsToHandOut: number;
+  categories: {
+    type: VorballCategoryType;
+    name: string;
+    price: number;
+    capacity: number;
+    paid: number;
+    awaitingPayment: number;
+    remaining: number;
+    paidRevenue: number;
+    pendingRevenue: number;
+  }[];
 }

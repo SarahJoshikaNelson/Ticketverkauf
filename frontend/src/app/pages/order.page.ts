@@ -52,7 +52,7 @@ export interface OrderResult {
             @if (o.status === 'paid' && o.tickets?.length) {
               <div class="email-preview"><h3>Deine Eintrittskarten.</h3><p>Zeig beim Einlass einfach den QR-Code vor. Jeder Code gilt für genau eine Person.</p>
                 @for (t of o.tickets; track t.ticketNumber; let i = $index) {
-                  <dl class="review-list"><dt>Ticket {{ i + 1 }} von {{ o.tickets!.length }}</dt><dd>{{ typeLabel(t.category) }}@if (t.seatLabel) { · {{ t.seatLabel }}}</dd><dt>Ticket-Nr.</dt><dd><strong class="mono">{{ t.ticketNumber }}</strong></dd>@if (t.printedTicket) {<dt>Ballkarte</dt><dd>Inkl. gedruckter Ballkarte (Ticket-Nr. {{ t.ticketNumber }})</dd>}<dt>QR-Code</dt><dd><img [src]="api.ticketQrUrl(o.id, t.ticketNumber, o.accessToken)" width="140" height="140" [alt]="'QR-Code für Ticket ' + t.ticketNumber"></dd></dl>
+                  <dl class="review-list"><dt>Ticket {{ i + 1 }} von {{ o.tickets!.length }}</dt><dd>{{ t.category === 'seated' ? 'Sitzplatzkarte (ohne Eintritt)' : typeLabel(t.category) }}@if (t.seatLabel) { · {{ t.seatLabel }}}</dd><dt>Ticket-Nr.</dt><dd><strong class="mono">{{ t.ticketNumber }}</strong></dd>@if (t.printedTicket) {<dt>Ballkarte</dt><dd>Inkl. gedruckter Ballkarte (Ticket-Nr. {{ t.ticketNumber }})</dd>}<dt>QR-Code</dt><dd><img [src]="api.ticketQrUrl(o.id, t.ticketNumber, o.accessToken)" width="140" height="140" [alt]="'QR-Code für Ticket ' + t.ticketNumber"></dd></dl>
                 }
               </div>
             }
@@ -86,14 +86,14 @@ export interface OrderResult {
                 @for (g of tableGroups(seatsByTable(o.seats), inventory.halls()); track g.hall) {
                   <span class="cart-sub">{{ g.hall }}</span>
                   @for (t of g.tables; track t.table) {
-                    <div class="cart-row"><span class="cart-label">Tisch {{ t.table }} · {{ t.qty }} {{ t.qty === 1 ? 'Platz' : 'Plätze' }}</span><span class="cart-price">{{ money(o.seatedUnitPrice! * t.qty) }}</span></div>
+                    <div class="cart-row"><span class="cart-label">Tisch {{ t.table }} · {{ t.qty }} {{ t.qty === 1 ? 'Platz' : 'Plätze' }}</span><span class="cart-price">{{ money(seatUnit(o, t.hall) * t.qty) }}</span></div>
                   }
                 }
               </div>
             }
             @if (o.printed) {
               <div class="cart-group">
-                <div class="cart-row"><span class="cart-label">{{ o.qty }} × gedruckte Ballkarte</span><span class="cart-price">{{ money(o.printFee) }}</span></div>
+                <div class="cart-row"><span class="cart-label">{{ o.cards ?? o.qty }} × gedruckte Ballkarte</span><span class="cart-price">{{ money(o.printFee) }}</span></div>
               </div>
             }
             </div>
@@ -137,6 +137,11 @@ export class OrderPage {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.copyTimer));
+  }
+
+  /** Seat surcharge per seat in a hall, as fixed in the order. */
+  seatUnit(o: Order, hall: number): number {
+    return o.seatLines?.find((l) => l.hall === hall)?.unitPrice ?? 0;
   }
 
   ibanGroups(iban: string): string {

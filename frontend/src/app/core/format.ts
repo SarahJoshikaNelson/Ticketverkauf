@@ -94,9 +94,9 @@ export function tableGroups(
 }
 
 export const typeLabel = (type: TicketType): string =>
-  type === 'seated' ? 'Sitzplatz-Ticket' : 'Standard-Ticket';
+  type === 'seated' ? 'Sitzplatz' : 'Standard-Ticket';
 
-/** `2 × Standard-Ticket + 3 × Sitzplatz-Ticket` (only the kinds the order contains). */
+/** `2 × Standard-Ticket + 3 × Sitzplatz` (only the kinds the order contains). */
 export const ticketSummary = (o: Pick<Order, 'standingQty' | 'seatedQty'>): string =>
   [
     o.standingQty > 0 ? `${o.standingQty} × ${typeLabel('standing')}` : '',
@@ -210,7 +210,7 @@ export function ordersCsv(orders: Order[], halls: string[]): string {
       'Zugang',
       'Tickets',
       'Standard-Tickets',
-      'Sitzplatz-Tickets',
+      'Sitzplätze',
       'Anzahl gesamt',
       'Gedruckte Ballkarten',
       'Druckaufpreis EUR',

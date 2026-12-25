@@ -3,6 +3,7 @@ package org.acme.ball.config;
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithDefault;
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.Optional;
 
 /** Static event settings from the {@code ball.*} keys in {@code application.properties}. */
@@ -19,17 +20,24 @@ public interface BallConfig {
     Prices prices();
 
     interface Prices {
-        /** Regular standard ticket (guests, additional tickets). */
-        @WithDefault("25.00")
+        /** Regular standard ticket = admission (guests, additional tickets). */
+        @WithDefault("28.00")
         BigDecimal standard();
 
         /** Discounted standard ticket for a signed-in HTL account, at most one per account. */
-        @WithDefault("23.00")
+        @WithDefault("26.00")
         BigDecimal student();
 
-        /** Seated ticket (no discount). */
-        @WithDefault("45.00")
-        BigDecimal seated();
+        /** Admission at the evening box office (only shown, not sold online). */
+        @WithDefault("32.00")
+        BigDecimal evening();
+
+        /**
+         * Seat surcharge per seat and hall, on top of an admission ticket. Key: the hall name in lower
+         * case with spaces as dashes ({@code bildersaal}, {@code roter-saal}, …); every hall with sellable
+         * tables needs one (checked at startup).
+         */
+        Map<String, BigDecimal> hall();
     }
 
     /** HTL Leonding Keycloak (OIDC); token checks themselves are configured under {@code quarkus.oidc}. */
@@ -50,7 +58,7 @@ public interface BallConfig {
     }
 
     /** Surcharge per ticket for printed tickets to pick up, in euros. */
-    @WithDefault("1.50")
+    @WithDefault("3.00")
     BigDecimal printedTicketFee();
 
     /** Support contact shown on the website and in the e-mails ({@code SUPPORT_EMAIL}). */
@@ -68,9 +76,56 @@ public interface BallConfig {
     }
 
 
-    /** Maximum number of tickets (or seats) in one order. */
-    @WithDefault("6")
+    /** Vorball (pre-ball) at the Empire: a separate shop with physical cards only. */
+    Vorball vorball();
+
+    interface Vorball {
+        /** Date of the Vorball (Vienna). */
+        @WithDefault("2027-02-27")
+        java.time.LocalDate date();
+
+        @WithDefault("Empire")
+        String venue();
+
+        /** Vorball-Ticket (entry on the Vorball evening), in euros. */
+        @WithDefault("8.00")
+        BigDecimal priceEvent();
+
+        /** Empire-Saison-Ticket (one entry during the Empire season), in euros. */
+        @WithDefault("10.00")
+        BigDecimal priceSeason();
+
+        @WithDefault("1000")
+        int capacityEvent();
+
+        @WithDefault("500")
+        int capacitySeason();
+
+        /** Cards per order, both kinds together. */
+        @WithDefault("10")
+        int maxPerOrder();
+
+        /** Prefix of the reference code, e.g. {@code VORBALL-2026} → {@code VORBALL-2026-7K3QX9}. */
+        @WithDefault("VORBALL-2026")
+        String referencePrefix();
+    }
+
+    /** Sale mode at start ({@code SALE_MODE}); the admin panel can switch it at runtime. */
+    Sale sale();
+
+    interface Sale {
+        /** {@code COMING_SOON}, {@code PRESALE} (only with a presale invite link) or {@code PUBLIC}. */
+        @WithDefault("PRESALE")
+        String mode();
+    }
+
+    /** Maximum number of admission tickets (standard / student) in one order. */
+    @WithDefault("10")
     int maxPerOrder();
+
+    /** Maximum number of seats in one order (in addition to the tickets). */
+    @WithDefault("10")
+    int maxSeatsPerOrder();
 
     interface Payment {
         String iban();
