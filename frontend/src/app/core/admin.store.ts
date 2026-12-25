@@ -245,6 +245,35 @@ export class AdminStore {
     this.filter.set('all');
   }
 
+  readonly pdfBusy = signal(false);
+
+  /** "Gedruckte Tickets als PDF": downloads gedruckte-tickets.pdf (one ticket per page). */
+  async downloadPrintedTickets(): Promise<void> {
+    if (this.pdfBusy()) return;
+    this.pdfBusy.set(true);
+    try {
+      const { blob, count } = await this.api.printedTicketsPdf();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'gedruckte-tickets.pdf';
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this.toast.show(
+        count === 1
+          ? '1 gedrucktes Ticket als PDF exportiert.'
+          : `${count} gedruckte Tickets als PDF exportiert.`,
+      );
+    } catch (err) {
+      const e = ApiError.from(err);
+      this.toast.show(e.status === 0 ? NETWORK_ERROR_MESSAGE : e.message);
+    } finally {
+      this.pdfBusy.set(false);
+    }
+  }
+
   /** Exports the current search/filter result. */
   exportCsv(): void {
     const orders = this.filtered();

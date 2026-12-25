@@ -152,6 +152,38 @@ export class ApiService {
     );
   }
 
+  /**
+   * All printed ball cards as one PDF (one ticket per page) with the number of tickets. Errors come
+   * back as a JSON blob; they are read here so callers get the usual `ApiError` (e.g. 404
+   * `NO_PRINTED_TICKETS`).
+   */
+  async printedTicketsPdf(): Promise<{ blob: Blob; count: number }> {
+    try {
+      const res = await firstValueFrom(
+        this.http.get(`${this.base}/admin/tickets/printed/pdf`, {
+          responseType: 'blob',
+          observe: 'response',
+        }),
+      );
+      return { blob: res.body!, count: Number(res.headers.get('X-Ticket-Count') ?? 0) };
+    } catch (err) {
+      if (err instanceof HttpErrorResponse && err.error instanceof Blob) {
+        let body: { code?: string; message?: string } = {};
+        try {
+          body = JSON.parse(await err.error.text());
+        } catch {
+          // not JSON
+        }
+        throw new ApiError(
+          err.status,
+          body.code ?? 'HTTP_' + err.status,
+          body.message ?? err.message,
+        );
+      }
+      throw ApiError.from(err);
+    }
+  }
+
   // ---- Vorball am Empire (separate shop) ----------------------------------------------------------
 
   vorballAvailability(): Promise<VorballAvailability> {

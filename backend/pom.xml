@@ -66,6 +66,12 @@
       <artifactId>core</artifactId>
       <version>3.5.3</version>
     </dependency>
+    <!-- PDF export of the printed ball cards (admin "Werkzeuge"); pure Java, embeds the QR PNGs -->
+    <dependency>
+      <groupId>org.apache.pdfbox</groupId>
+      <artifactId>pdfbox</artifactId>
+      <version>3.0.5</version>
+    </dependency>
     <dependency>
       <groupId>io.quarkus</groupId>
       <artifactId>quarkus-junit</artifactId>
