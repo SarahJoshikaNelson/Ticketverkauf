@@ -45,8 +45,11 @@ export interface Order {
   accessToken?: string;
   /** Price per standard ticket (absent without standard tickets); `studentTickets` of them at `studentUnitPrice`. */
   standingUnitPrice?: number;
-  /** Price per seat ticket (absent without seats). */
-  seatedUnitPrice?: number;
+  /** All seat surcharges (absent without seats); per hall in `seatLines`. */
+  seatedAmount?: number;
+  seatLines?: SeatLine[];
+  /** Tickets issued when paid: one per standard ticket (seats attached), plus a seat card per extra seat. */
+  cards?: number;
   studentTickets: number;
   studentUnitPrice?: number;
   /** End of the payment deadline (ISO) while the order is unpaid (status `email`/`payment`). */
@@ -203,13 +206,34 @@ export interface TableLayout {
   left: number;
 }
 
+/** Seats of an order in one hall, with the surcharge per seat at the time of the order. */
+export interface SeatLine {
+  hall: number;
+  hallName: string;
+  qty: number;
+  unitPrice: number;
+}
+
+export interface Prices {
+  /** Admission ticket. */
+  standing: number;
+  /** One standard ticket per HTL account. */
+  standingStudent: number;
+  /** Evening box office, only shown (not sold online). */
+  evening: number;
+  /** Surcharge per seat, by hall index (`null` for a hall without sellable tables). */
+  seats: (number | null)[];
+}
+
 export interface Inventory {
   halls: string[];
-  /** Regular prices plus `standingStudent`: one standard ticket per HTL account. */
-  prices: Record<TicketType, number> & { standingStudent: number };
+  prices: Prices;
   standingCapacity: number;
   tables: TableLayout[];
+  /** Admission tickets per order. */
   maxPerOrder: number;
+  /** Seats per order, in addition to the tickets (and only with at least one standard ticket). */
+  maxSeatsPerOrder: number;
   /** Tickets held by all non-cancelled standing orders, verified or not. */
   standingReserved: number;
   occupiedSeats: Seat[];

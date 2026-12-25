@@ -222,7 +222,12 @@ type SeatState = { order: Order; status: OrderStatus };
                       @for (c of f.categories; track c.type) {
                         <tr>
                           <td>
-                            {{ c.name }}<small>{{ money(c.unitPrice) }} pro Ticket</small>
+                            {{ c.type === 'seated' ? 'Sitzplatz (Aufpreis)' : c.name
+                            }}<small>{{
+                              c.type === 'seated'
+                                ? 'ab ' + money(c.unitPrice) + ' pro Platz'
+                                : money(c.unitPrice) + ' pro Ticket'
+                            }}</small>
                           </td>
                           <td class="num">{{ count(c.paid) }}</td>
                           <td class="num">{{ count(c.awaitingPayment + c.unconfirmed) }}</td>
@@ -431,15 +436,28 @@ type SeatState = { order: Order; status: OrderStatus };
                       @for (c of f.categories; track c.type) {
                         <tr>
                           <td>
-                            {{ c.name }}
+                            {{ c.type === 'seated' ? 'Sitzplatz (Aufpreis zum Ticket)' : c.name }}
                             @if (c.type === 'standing') {
                               <small
                                 >HTL-Schüler:innen: 1 Ticket um
-                                {{ money(inventory.prices().standingStudent) }}</small
+                                {{ money(inventory.prices().standingStudent) }} · Abendkassa
+                                {{ money(inventory.prices().evening) }}</small
                               >
+                            } @else {
+                              <small>
+                                @for (h of inventory.halls(); track h; let i = $index) {
+                                  @if (inventory.prices().seats[i] != null) {
+                                    <span class="hall-price"
+                                      >{{ h }} {{ money(inventory.seatPrice(i)) }}</span
+                                    >
+                                  }
+                                }
+                              </small>
                             }
                           </td>
-                          <td class="num">{{ money(c.unitPrice) }}</td>
+                          <td class="num">
+                            {{ c.type === 'seated' ? 'ab ' : '' }}{{ money(c.unitPrice) }}
+                          </td>
                           <td class="num">{{ count(c.capacity) }}</td>
                           <td class="num">
                             {{ count(c.paid + c.awaitingPayment + c.unconfirmed) }}
@@ -452,8 +470,9 @@ type SeatState = { order: Order; status: OrderStatus };
                 </div>
                 <p class="chart-foot admin-foot">
                   Preise ändern: <code>PRICE_STANDARD</code>, <code>PRICE_STUDENT</code>,
-                  <code>PRICE_SEATED</code> in der Server-Konfiguration setzen und das Backend neu
-                  starten. Bestehende Bestellungen behalten ihren Preis.
+                  <code>PRICE_EVENING</code>, <code>PRICE_PRINTED</code> und
+                  <code>PRICE_SEAT_*</code> (pro Saal) in der Server-Konfiguration setzen und das
+                  Backend neu starten. Bestehende Bestellungen behalten ihren Preis.
                 </p>
               </section>
             }

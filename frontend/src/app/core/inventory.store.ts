@@ -22,6 +22,17 @@ export class InventoryStore {
     this.inv().tables.reduce((n, t) => n + sellableSeats(t), 0),
   );
   readonly maxPerOrder = computed(() => this.inv().maxPerOrder);
+  readonly maxSeatsPerOrder = computed(() => this.inv().maxSeatsPerOrder ?? this.inv().maxPerOrder);
+  /** Cheapest seat surcharge ("Sitzplatz ab …"). */
+  readonly lowestSeatPrice = computed(() => {
+    const prices = (this.inv().prices.seats ?? []).filter((p): p is number => p != null);
+    return prices.length ? Math.min(...prices) : 0;
+  });
+
+  /** Seat surcharge per seat in a hall. */
+  seatPrice(hall: number): number {
+    return this.inv().prices.seats?.[hall] ?? 0;
+  }
   readonly printedTicketFee = computed(() => this.inv().printedTicketFee);
   /** Occupied seats per `hall-table` (this browser's own holds are not counted by the server). */
   private readonly occupiedByTable = computed(() => {

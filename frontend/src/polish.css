@@ -1729,3 +1729,166 @@ button.admin-alert.quiet:hover {
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* ---- HTL student ticket offer (step 1) ------------------------------------------------------ */
+
+.student-offer {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 14px 16px;
+  margin-top: 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: #fff;
+  font-variant-numeric: tabular-nums;
+  transition:
+    border-color var(--dur, 0.2s) var(--ease-out, ease),
+    background-color var(--dur, 0.2s) var(--ease-out, ease);
+}
+.student-offer.active {
+  border-color: var(--primary);
+  background: #fcf3f4;
+}
+.student-offer.used {
+  background: var(--surface-sunken, var(--soft));
+}
+.student-offer.used .student-offer-price {
+  opacity: 0.55;
+}
+.student-offer-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #f4e8eb;
+  color: var(--primary);
+}
+.student-offer-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.student-offer-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.student-offer-text strong {
+  font-size: 0.95rem;
+}
+.student-offer-text span {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.student-offer-price {
+  display: grid;
+  justify-items: end;
+  line-height: 1.15;
+}
+.student-offer-price s {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.student-offer-price b {
+  font-family: var(--display);
+  font-size: 1.35rem;
+  font-weight: 400;
+  color: var(--primary);
+}
+/* iOS-style switch around a real checkbox (keyboard and screen readers keep working) */
+.switch {
+  position: relative;
+  display: inline-flex;
+  width: 46px;
+  height: 28px;
+  flex: none;
+  cursor: pointer;
+}
+.switch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.switch-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #d9c9cd;
+  transition: background-color var(--dur, 0.2s) var(--ease-out, ease);
+}
+.switch-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+  transition: transform var(--dur, 0.2s) var(--ease-out, ease);
+}
+.switch input:checked + .switch-track {
+  background: var(--primary);
+}
+.switch input:checked + .switch-track::after {
+  transform: translateX(18px);
+}
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--yellow);
+  outline-offset: 2px;
+}
+@media (max-width: 650px) {
+  .student-offer {
+    grid-template-columns: auto 1fr auto;
+  }
+  .student-offer-text {
+    grid-column: 2 / -1;
+  }
+  .student-offer-price {
+    grid-column: 2;
+    justify-items: start;
+    grid-auto-flow: column;
+    align-items: baseline;
+    gap: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .student-offer,
+  .switch-track,
+  .switch-track::after {
+    transition: none;
+  }
+}
+
+/* ---- Seats as a surcharge: per-hall prices, locked plan without a ticket -------------------- */
+
+.price-from {
+  font-family: var(--body);
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-right: 2px;
+}
+.seats-locked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.seats-locked span {
+  flex: 1 1 240px;
+}
+.hall-plan.locked {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.hall-price {
+  display: inline-block;
+  margin-right: 10px;
+  white-space: nowrap;
+}

@@ -49,16 +49,16 @@ public class TicketService {
         }
         TicketCounter counter = repo.lockCounter();
         List<Ticket> issued = new ArrayList<>();
-        for (int i = 0; i < order.qty; i++) {
+        for (int i = 0; i < order.cards(); i++) {
             Ticket t = new Ticket();
             t.ticketNumber = ticketNumber(counter.nextNumber++);
             t.qrToken = UUID.randomUUID().toString();
             t.order = order;
             t.position = i + 1;
-            // Seat tickets first (one per booked seat), then the standard tickets of a mixed order.
-            boolean seated = i < order.seatedQty && i < order.seats.size();
-            t.category = seated ? TicketType.SEATED : TicketType.STANDING;
-            t.seat = seated ? order.seats.get(i) : null;
+            // One admission ticket per standard ticket, the seats attached to the first of them. Seats
+            // beyond the standard tickets get a seat card of their own (category SEATED, no admission).
+            t.category = i < order.standingQty ? TicketType.STANDING : TicketType.SEATED;
+            t.seat = i < order.seats.size() ? order.seats.get(i) : null;
             t.printedTicket = order.printed;
             repo.persist(t);
             issued.add(t);

@@ -17,6 +17,7 @@ import java.util.Map;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.PaymentDto;
 import org.acme.ball.entity.Ticket;
+import org.acme.ball.entity.SeatLine;
 import org.acme.ball.entity.TicketOrder;
 import org.acme.ball.entity.VorballOrder;
 import org.acme.ball.entity.TicketType;
@@ -448,13 +449,14 @@ public class MailTemplates {
     // ---- content helpers --------------------------------------------------------------------------
 
     static final String STANDING_NAME = "Standard-Ticket";
-    static final String SEATED_NAME = "Sitzplatz-Ticket";
+    static final String SEATED_NAME = "Sitzplatz";
 
     static String categoryName(TicketType type) {
-        return type == TicketType.SEATED ? SEATED_NAME : STANDING_NAME;
+        // A SEATED ticket is a seat card for a seat beyond the order's standard tickets (no admission).
+        return type == TicketType.SEATED ? "Sitzplatzkarte (ohne Eintritt)" : STANDING_NAME;
     }
 
-    /** {@code 2 × Standard-Ticket + 3 × Sitzplatz-Ticket} (only the kinds the order has). */
+    /** {@code 2 × Standard-Ticket + 3 × Sitzplatz} (only the kinds the order has). */
     static String ticketSummary(TicketOrder order) {
         List<String> parts = new ArrayList<>();
         if (order.standingQty > 0) {
@@ -504,12 +506,13 @@ public class MailTemplates {
             rows.add(item(regular + " × " + STANDING_NAME, "à " + money(order.standingUnitPrice), "",
                 money(order.standingUnitPrice.multiply(BigDecimal.valueOf(regular)))));
         }
-        if (order.seatedQty > 0) {
-            rows.add(item(order.seatedQty + " × " + SEATED_NAME, "à " + money(order.seatedUnitPrice),
-                chips.toString(), money(order.seatedUnitPrice.multiply(BigDecimal.valueOf(order.seatedQty)))));
+        for (int i = 0; i < order.seatLines.size(); i++) {
+            SeatLine l = order.seatLines.get(i);
+            rows.add(item(l.qty + " × " + SEATED_NAME + " " + esc(l.hallName), "à " + money(l.unitPrice)
+                + " · Aufpreis zum Ticket", i == order.seatLines.size() - 1 ? chips.toString() : "", money(l.total())));
         }
         if (order.printed) {
-            rows.add(item("Gedruckte Ballkarten", order.qty + " × " + money(config.printedTicketFee())
+            rows.add(item("Gedruckte Ballkarten", order.cards() + " × " + money(config.printedTicketFee())
                 + " · zum Abholen", "", money(order.printFee)));
         }
         rows.add("<tr><td valign=\"top\" style=\"padding:14px 16px 0 0;border-top:1px solid " + LINE + ";font:600 15px/1.4 "
@@ -533,13 +536,14 @@ public class MailTemplates {
             t.append(line(regular + " × " + STANDING_NAME + " à " + money(order.standingUnitPrice),
                 money(order.standingUnitPrice.multiply(BigDecimal.valueOf(regular)))));
         }
+        for (SeatLine l : order.seatLines) {
+            t.append(line(l.qty + " × " + SEATED_NAME + " " + l.hallName + " à " + money(l.unitPrice), money(l.total())));
+        }
         if (order.seatedQty > 0) {
-            t.append(line(order.seatedQty + " × " + SEATED_NAME + " à " + money(order.seatedUnitPrice),
-                money(order.seatedUnitPrice.multiply(BigDecimal.valueOf(order.seatedQty)))));
             seatsPerTable(order).forEach(line -> t.append("    ").append(line).append("\n"));
         }
         if (order.printed) {
-            t.append(line("Gedruckte Ballkarten (" + order.qty + " × " + money(config.printedTicketFee()) + ")",
+            t.append(line("Gedruckte Ballkarten (" + order.cards() + " × " + money(config.printedTicketFee()) + ")",
                 money(order.printFee)));
         }
         t.append("-".repeat(TEXT_WIDTH)).append("\n");

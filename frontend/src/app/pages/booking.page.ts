@@ -234,9 +234,10 @@ const PHONE = '(max-width: 650px)';
                 <section class="panel">
                   <h2>Wie möchtest du mitfeiern?</h2>
                   <p class="small muted combine-hint">
-                    Kombiniere frei: Standard-Tickets und Sitzplätze landen in
-                    <strong>einer gemeinsamen Bestellung</strong> – bis zu
-                    {{ inventory.maxPerOrder() }} Tickets insgesamt.
+                    Ein Sitzplatz ist ein <strong>Aufpreis zu deinem Ticket</strong>: Wähle
+                    mindestens 1 Standard-Ticket, dann auf Wunsch deine Plätze – bis zu
+                    {{ inventory.maxPerOrder() }} Tickets und {{ inventory.maxSeatsPerOrder() }}
+                    Sitzplätze in einer Bestellung.
                   </p>
                   <div class="choice-grid ticket-kinds">
                     <div
@@ -249,8 +250,8 @@ const PHONE = '(max-width: 650px)';
                       <p>Ohne reservierten Sitzplatz.</p>
                       <strong>{{ money(inventory.prices().standing) }}</strong>
                       <small class="student-price"
-                        >HTL-Schüler:innen: 1 Ticket um
-                        {{ money(inventory.prices().standingStudent) }}</small
+                        >Online-Preis · an der Abendkassa
+                        {{ money(inventory.prices().evening) }}</small
                       >
                       <span
                         class="ticket-availability"
@@ -290,9 +291,12 @@ const PHONE = '(max-width: 650px)';
                     >
                       <svg ballIcon="seat"></svg>
                       <h3>{{ typeLabel('seated') }}</h3>
-                      <p>Mit eigenem Platz im Saal deiner Wahl.</p>
-                      <strong>{{ money(inventory.prices().seated) }}</strong>
-                      <small class="student-price">pro Platz, inklusive Eintritt</small>
+                      <p>Fixer Platz an einem Tisch im Saal deiner Wahl.</p>
+                      <strong
+                        ><span class="price-from">ab</span>
+                        {{ money(inventory.lowestSeatPrice()) }}</strong
+                      >
+                      <small class="student-price">pro Platz · Aufpreis zum Ticket</small>
                       <span
                         class="ticket-availability"
                         [class.sold-out]="a.remaining('seated') === 0"
@@ -335,30 +339,63 @@ const PHONE = '(max-width: 650px)';
                       passe deine Auswahl an.
                     </p>
                   }
-                  @if (d().mode === 'student' && auth.loggedIn()) {
-                    @if (auth.studentDiscountAvailable()) {
-                      <label class="check-field student-ticket"
-                        ><input
+                  <div
+                    class="student-offer"
+                    [class.active]="booking.studentTicketActive()"
+                    [class.used]="auth.htlLoggedIn() && !auth.studentDiscountAvailable()"
+                  >
+                    <span class="student-offer-icon"><svg ballIcon="shield"></svg></span>
+                    <div class="student-offer-text">
+                      <strong>HTL-Schüler-Ticket</strong>
+                      @if (!auth.htlLoggedIn()) {
+                        <span
+                          >Du bist an der HTL Leonding? Mit deinem HTL-Account bekommst du 1
+                          Standard-Ticket zum Schülerpreis.</span
+                        >
+                      } @else if (auth.studentDiscountAvailable()) {
+                        <span>{{
+                          booking.studentTicketActive()
+                            ? '1 Standard-Ticket zum Schülerpreis ist in deinem Warenkorb.'
+                            : d().standingQty === 0
+                              ? 'Gilt für 1 Standard-Ticket – wähle oben ein Ticket.'
+                              : 'Einmal pro HTL-Account, für 1 Standard-Ticket. Weitere Tickets kosten den regulären Preis.'
+                        }}</span>
+                      } @else {
+                        <span
+                          >Dein Schüler-Ticket ist bereits gebucht – weitere Tickets kosten den
+                          regulären Preis.</span
+                        >
+                      }
+                    </div>
+                    <div class="student-offer-price" aria-hidden="true">
+                      <s>{{ money(inventory.prices().standing) }}</s><b>{{
+                        money(inventory.prices().standingStudent)
+                      }}</b>
+                    </div>
+                    @if (!auth.htlLoggedIn()) {
+                      <button
+                        type="button"
+                        class="button light compact"
+                        (click)="booking.loginForCheckout(1)"
+                      >
+                        HTL-Login
+                      </button>
+                    } @else if (auth.studentDiscountAvailable()) {
+                      <label class="switch">
+                        <input
                           type="checkbox"
+                          role="switch"
                           [checked]="d().studentDiscount"
                           (change)="booking.setStudentDiscount(checked($event))"
-                        /><span
-                          ><strong
-                            >1 × HTL-Schüler-Ticket um
-                            {{ money(inventory.prices().standingStudent) }}</strong
-                          >
-                          statt {{ money(inventory.prices().standing) }} – einmal pro HTL-Account,
-                          gilt für ein Standard-Ticket. Weitere Tickets kosten den regulären
-                          Preis.</span
-                        ></label
-                      >
-                    } @else {
-                      <p class="note-line">
-                        <svg ballIcon="info"></svg> Dein vergünstigtes HTL-Schüler-Ticket ist
-                        bereits gebucht – weitere Tickets kosten den regulären Preis.
-                      </p>
+                          [attr.aria-label]="
+                            'HTL-Schülerpreis ' +
+                            money(inventory.prices().standingStudent) +
+                            ' für 1 Standard-Ticket verwenden'
+                          "
+                        /><span class="switch-track" aria-hidden="true"></span>
+                      </label>
                     }
-                  }
+                  </div>
                   <div class="seat-section" id="seat-plan">
                     <h3>Sitzplätze wählen <span class="optional">optional</span></h3>
                     <p class="small muted">
@@ -375,7 +412,8 @@ const PHONE = '(max-width: 650px)';
                         >
                           {{ name }}
                           <span class="hall-remaining"
-                            >{{ inventory.remaining('seated', i) }} frei</span
+                            >{{ money(inventory.seatPrice(i)) }} ·
+                            {{ inventory.remaining('seated', i) }} frei</span
                           >
                         </button>
                       }
@@ -386,9 +424,30 @@ const PHONE = '(max-width: 650px)';
                         >{{ inventory.remaining('seated', d().hall) }} von
                         {{ inventory.capacity(d().hall) }} Sitzplätzen</strong
                       >
-                      noch verfügbar.
+                      noch verfügbar · {{ money(inventory.seatPrice(d().hall)) }} pro Platz.
                     </p>
-                    <div class="hall-plan">
+                    @if (booking.seatsLocked()) {
+                      <div class="notice seats-locked" role="status">
+                        <svg ballIcon="ticket"></svg>
+                        <span
+                          >Sitzplätze gibt es nur zusätzlich zu einem Ticket. Wähle zuerst
+                          mindestens 1 Standard-Ticket.</span
+                        >
+                        <button
+                          type="button"
+                          class="button light compact"
+                          (click)="booking.setStandingQty(1)"
+                          [disabled]="booking.maxStanding() === 0"
+                        >
+                          1 Standard-Ticket hinzufügen
+                        </button>
+                      </div>
+                    }
+                    <div
+                      class="hall-plan"
+                      [class.locked]="booking.seatsLocked()"
+                      [attr.aria-disabled]="booking.seatsLocked() || null"
+                    >
                       <ball-floor-plan
                         [tables]="hallTables()"
                         [outline]="outlines[inventory.halls()[d().hall]]"
@@ -402,9 +461,9 @@ const PHONE = '(max-width: 650px)';
                       </div>
                     </div>
                     <p class="note-line">
-                      <svg ballIcon="info"></svg> Bis zu {{ inventory.maxPerOrder() }} Tickets pro
-                      Bestellung (Standard-Tickets und Sitzplätze zusammen), auch in verschiedenen
-                      Sälen.
+                      <svg ballIcon="info"></svg> Bis zu {{ inventory.maxPerOrder() }} Tickets und
+                      zusätzlich bis zu {{ inventory.maxSeatsPerOrder() }} Sitzplätze pro
+                      Bestellung, auch in verschiedenen Sälen.
                     </p>
                   </div>
                 </section>
@@ -558,7 +617,7 @@ const PHONE = '(max-width: 650px)';
                       <svg ballIcon="ticket"></svg>
                       <h3>Digital + gedruckt</h3>
                       <p>Zusätzlich gedruckte Ballkarten zum Abholen bei unserem Ticketverkauf.</p>
-                      <strong>+ {{ money(inventory.printedTicketFee()) }} pro Ticket</strong>
+                      <strong>+ {{ money(inventory.printedTicketFee()) }} pro Ballkarte</strong>
                     </button>
                   </div>
                   <div class="notice">
@@ -670,7 +729,7 @@ const PHONE = '(max-width: 650px)';
                           >Tisch {{ t.table }} · {{ t.qty }}
                           {{ t.qty === 1 ? 'Platz' : 'Plätze' }}</span
                         ><span class="cart-price">{{
-                          money(inventory.prices().seated * t.qty)
+                          money(inventory.seatPrice(t.hall) * t.qty)
                         }}</span>
                         @if (step() === 1) {
                           <button
@@ -690,7 +749,7 @@ const PHONE = '(max-width: 650px)';
               @if (d().printed) {
                 <div class="cart-group">
                   <div class="cart-row">
-                    <span class="cart-label">{{ booking.quantity() }} × gedruckte Ballkarte</span
+                    <span class="cart-label">{{ booking.cards() }} × gedruckte Ballkarte</span
                     ><span class="cart-price">{{ money(booking.printFee()) }}</span>
                   </div>
                 </div>
@@ -775,7 +834,8 @@ const PHONE = '(max-width: 650px)';
           </div>
           <p>
             Noch {{ inventory.freeAt(d().hall, p.table) - booking.seatsAt(p.table) }} von
-            {{ tableSize(p.table) }} Plätzen frei
+            {{ tableSize(p.table) }} Plätzen frei · {{ money(inventory.seatPrice(d().hall)) }} pro
+            Platz
           </p>
           <div class="quantity">
             <button
@@ -793,7 +853,7 @@ const PHONE = '(max-width: 650px)';
               aria-label="Ein Platz mehr"
               [disabled]="
                 booking.seatsAt(p.table) >= inventory.freeAt(d().hall, p.table) ||
-                booking.quantity() >= inventory.maxPerOrder()
+                booking.seatsLeft() === 0
               "
             >
               +
@@ -924,7 +984,8 @@ export class BookingPage {
       taken: this.inventory.occupiedAt(hall, t.number),
       selected,
       active: this.popup()?.table === t.number,
-      disabled: free === 0 && selected === 0,
+      // Seats need a standard ticket first (see the notice above the plan).
+      disabled: (free === 0 && selected === 0) || (this.booking.seatsLocked() && selected === 0),
       label: `${this.inventory.halls()[hall]}, Tisch ${t.number}: ${free} von ${seatCount(t)} Plätzen frei${state}`,
     };
   };

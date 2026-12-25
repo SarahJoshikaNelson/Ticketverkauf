@@ -77,17 +77,18 @@ export class BookingStore {
   /** All tickets in the cart: standard tickets + seats. */
   readonly quantity = computed(() => this.draft().standingQty + this.seatedQty());
   /** How many tickets can still be added to this order (shared by both kinds). */
-  readonly roomLeft = computed(() => Math.max(0, this.inventory.maxPerOrder() - this.quantity()));
-  /** Highest standard-ticket count right now: order limit minus the seats, and what is left. */
-  readonly maxStanding = computed(() =>
-    Math.max(
-      0,
-      Math.min(
-        this.inventory.maxPerOrder() - this.seatedQty(),
-        this.inventory.remaining('standing'),
-      ),
-    ),
+  /** Seats that can still be added (up to `maxSeatsPerOrder`, in addition to the tickets). */
+  readonly seatsLeft = computed(() =>
+    Math.max(0, this.inventory.maxSeatsPerOrder() - this.seatedQty()),
   );
+  /** Highest standard-ticket count right now: the order limit and what is left. */
+  readonly maxStanding = computed(() =>
+    Math.max(0, Math.min(this.inventory.maxPerOrder(), this.inventory.remaining('standing'))),
+  );
+  /** Seats are a surcharge on admission: they need at least one standard ticket in the order. */
+  readonly seatsLocked = computed(() => this.draft().standingQty === 0);
+  /** Tickets issued when paid (and printed cards): one per standard ticket, plus a seat card per extra seat. */
+  readonly cards = computed(() => Math.max(this.draft().standingQty, this.seatedQty()));
   /**
    * One standard ticket at the HTL student price: signed in (student mode), discount not used yet,
    * and wanted. The server checks the same again and computes the real amount.
@@ -112,10 +113,12 @@ export class BookingStore {
     return this.studentTicketActive() ? regular + prices.standingStudent : regular;
   });
   /** Subtotal of the seats. */
-  readonly seatedTotal = computed(() => this.inventory.prices().seated * this.seatedQty());
+  readonly seatedTotal = computed(() =>
+    this.draft().tables.reduce((sum, t) => sum + this.inventory.seatPrice(t.hall) * t.qty, 0),
+  );
   readonly ticketTotal = computed(() => this.standingTotal() + this.seatedTotal());
   readonly printFee = computed(() =>
-    this.draft().printed ? this.inventory.printedTicketFee() * this.quantity() : 0,
+    this.draft().printed ? this.inventory.printedTicketFee() * this.cards() : 0,
   );
   readonly total = computed(() => this.ticketTotal() + this.printFee());
   /** At least one ticket of any kind, within the order limit, and everything still available. */
@@ -123,7 +126,9 @@ export class BookingStore {
     const d = this.draft();
     return (
       this.quantity() > 0 &&
-      this.quantity() <= this.inventory.maxPerOrder() &&
+      d.standingQty <= this.inventory.maxPerOrder() &&
+      this.seatedQty() <= this.inventory.maxSeatsPerOrder() &&
+      (this.seatedQty() === 0 || d.standingQty > 0) &&
       d.standingQty <= this.inventory.remaining('standing') &&
       d.tables.every((t) => t.qty <= this.inventory.freeAt(t.hall, t.table))
     );
@@ -193,21 +198,28 @@ export class BookingStore {
    */
   async startTicket(type: TicketType): Promise<void> {
     this.dropHold();
-    if (type === 'standing' && this.draft().standingQty === 0 && this.maxStanding() > 0)
-      this.patch({ standingQty: 1 });
+    // Seats need a standard ticket, so both start with one in the cart.
+    if (this.draft().standingQty === 0 && this.maxStanding() > 0) this.patch({ standingQty: 1 });
     this.step.set(1);
     await this.router.navigateByUrl('/tickets');
     if (type === 'seated') scrollToSelection('.hall-plan');
   }
 
-  /** +/- on the standard tickets (0 allowed: an order may consist of seats only). */
+  /** +/- on the standard tickets (at least 1 while seats are in the cart). */
   changeQty(delta: number): void {
     this.setStandingQty(this.draft().standingQty + delta);
   }
 
   setStandingQty(qty: number): void {
     this.conflict.set(null);
-    this.patch({ standingQty: Math.max(0, Math.min(this.maxStanding(), qty)) });
+    // Seats need a standard ticket: the last one stays while seats are in the cart.
+    const min = this.seatedQty() > 0 && this.maxStanding() > 0 ? 1 : 0;
+    if (qty < min) {
+      this.toast.show(
+        'Sitzplätze gibt es nur zusätzlich zu einem Ticket. Entferne zuerst die Sitzplätze.',
+      );
+    }
+    this.patch({ standingQty: Math.max(min, Math.min(this.maxStanding(), qty)) });
   }
 
   /** Removes a table with all its seats from the cart (summary "×"). */
@@ -234,9 +246,15 @@ export class BookingStore {
   changeTableSeats(table: number, delta: number): void {
     this.conflict.set(null);
     const d = this.draft();
-    if (delta > 0 && this.roomLeft() === 0) {
+    if (delta > 0 && this.seatsLocked()) {
       this.toast.show(
-        `Pro Buchung sind bis zu ${this.inventory.maxPerOrder()} Tickets möglich (Standard-Tickets und Sitzplätze zusammen).`,
+        'Wähle zuerst mindestens 1 Standard-Ticket – Sitzplätze sind ein Aufpreis zum Ticket.',
+      );
+      return;
+    }
+    if (delta > 0 && this.seatsLeft() === 0) {
+      this.toast.show(
+        `Pro Buchung sind bis zu ${this.inventory.maxSeatsPerOrder()} Sitzplätze möglich.`,
       );
       return;
     }

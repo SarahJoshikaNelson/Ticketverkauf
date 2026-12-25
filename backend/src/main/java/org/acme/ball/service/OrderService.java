@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -20,12 +21,14 @@ import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.CreateOrderRequest;
 import org.acme.ball.dto.OrderDto;
 import org.acme.ball.dto.PaymentDto;
+import org.acme.ball.dto.SeatLineDto;
 import org.acme.ball.dto.TableSeatsDto;
 import org.acme.ball.entity.BookingMode;
 import org.acme.ball.entity.OrderStatus;
 import org.acme.ball.entity.PaymentMethod;
 import org.acme.ball.entity.PresaleToken;
 import org.acme.ball.entity.Seat;
+import org.acme.ball.entity.SeatLine;
 import org.acme.ball.entity.Ticket;
 import org.acme.ball.entity.TicketCategory;
 import org.acme.ball.entity.TicketOrder;
@@ -162,6 +165,7 @@ public class OrderService {
             throw ApiException.badRequest("CONSENT_REQUIRED", "Bitte bestätige die Datenschutzhinweise.");
         }
         int max = config.maxPerOrder();
+        int maxSeats = config.maxSeatsPerOrder();
         if (requestedTables.stream().anyMatch(t -> t == null || t.qty() < 1)) {
             throw ApiException.badRequest("INVALID_SEATS", "Bitte wähle gültige Tische und Plätze.");
         }
@@ -170,11 +174,17 @@ public class OrderService {
         if (standingQty < 0 || standingQty > max) {
             throw ApiException.badRequest("INVALID_QUANTITY", "Pro Buchung sind bis zu %d Tickets möglich.".formatted(max));
         }
-        if (qty < 1 || qty > max) {
-            throw seatedQty > 0 && standingQty == 0
-                ? ApiException.badRequest("INVALID_SEATS", "Bitte wähle 1 bis %d Plätze an gültigen Tischen.".formatted(max))
-                : ApiException.badRequest("INVALID_QUANTITY",
-                    "Pro Buchung sind 1 bis %d Tickets möglich (Standard-Tickets und Sitzplätze zusammen).".formatted(max));
+        if (seatedQty > maxSeats) {
+            throw ApiException.badRequest("INVALID_SEATS",
+                "Pro Buchung sind bis zu %d Sitzplätze möglich.".formatted(maxSeats));
+        }
+        // A seat is a surcharge on top of admission: an order with seats needs a standard ticket.
+        if (seatedQty > 0 && standingQty < 1) {
+            throw ApiException.badRequest("STANDARD_TICKET_REQUIRED",
+                "Sitzplätze gibt es nur zusätzlich zu einem Ticket. Bitte wähle mindestens 1 Standard-Ticket.");
+        }
+        if (qty < 1) {
+            throw ApiException.badRequest("INVALID_QUANTITY", "Bitte wähle mindestens 1 Ticket.");
         }
 
         // Lock order (see SeatService): STANDING category row before SEATED, then the seats. No other
@@ -202,7 +212,7 @@ public class OrderService {
         if (req.studentDiscount()) {
             if (orders.hasActiveStudentDiscount(buyer.subject())) {
                 throw ApiException.conflict("STUDENT_DISCOUNT_USED", "Du hast dein vergünstigtes Schüler-Ticket "
-                    + "bereits gebucht. Weitere Tickets kosten regulär " + MailTemplates.money(pricing.regular(TicketType.STANDING)) + ".");
+                    + "bereits gebucht. Weitere Tickets kosten regulär " + MailTemplates.money(pricing.standard()) + ".");
             }
             studentTickets = 1;
         }
@@ -231,16 +241,18 @@ public class OrderService {
         order.standingQty = standingQty;
         order.seatedQty = seatedQty;
         order.printed = req.printed();
-        order.printFee = req.printed()
-            ? config.printedTicketFee().multiply(BigDecimal.valueOf(qty)) : BigDecimal.ZERO;
         // Always computed here from the configured prices, never taken from the client.
-        order.standingUnitPrice = standingQty > 0 ? pricing.regular(TicketType.STANDING) : null;
-        order.seatedUnitPrice = seatedQty > 0 ? pricing.regular(TicketType.SEATED) : null;
+        order.standingUnitPrice = standingQty > 0 ? pricing.standard() : null;
+        order.seatLines = seatLines(locked);
+        order.seatedAmount = order.seatLines.stream().map(SeatLine::total).reduce(BigDecimal.ZERO, BigDecimal::add);
+        // One printed card per card of the order (see TicketOrder.cards).
+        order.printFee = req.printed()
+            ? config.printedTicketFee().multiply(BigDecimal.valueOf(order.cards())) : BigDecimal.ZERO;
         order.studentTickets = studentTickets;
         order.studentUnitPrice = studentTickets > 0 ? pricing.student() : null;
         order.amount = times(order.standingUnitPrice, standingQty - studentTickets)
             .add(times(order.studentUnitPrice, studentTickets))
-            .add(times(order.seatedUnitPrice, seatedQty))
+            .add(order.seatedAmount)
             .add(order.printFee);
         order.keycloakSubject = buyer == null ? null : buyer.subject();
         order.status = OrderStatus.EMAIL;
@@ -254,6 +266,16 @@ public class OrderService {
             seats.reserve(locked, order, now.plus(Duration.ofMinutes(config.reservation().timeoutMinutes())));
         }
         return new Placed(toDto(order), order.email, mail.prepareVerification(order));
+    }
+
+    /** The allocated seats per hall (hall order) with the hall's current seat surcharge. */
+    private List<SeatLine> seatLines(List<Seat> allocated) {
+        Map<Integer, SeatLine> byHall = new java.util.TreeMap<>();
+        for (Seat s : allocated) {
+            byHall.computeIfAbsent(s.table.hallIndex,
+                h -> new SeatLine(h, s.table.hallName, 0, pricing.seat(s.table.hallName))).qty++;
+        }
+        return new ArrayList<>(byHall.values());
     }
 
     /** One order, for whoever may see it (access token, owning HTL account or admin); else 404. */
@@ -426,7 +448,9 @@ public class OrderService {
             Timestamps.format(o.createdAt), o.paidAt == null ? null : Timestamps.format(o.paidAt), o.paymentMethod,
             payment.details(o), TicketService.toDtos(issued),
             o.status == OrderStatus.EMAIL || o.status == OrderStatus.PAYMENT ? Timestamps.format(payment.dueAt(o)) : null,
-            o.standingUnitPrice, o.seatedUnitPrice, o.studentTickets, o.studentUnitPrice, o.accessToken);
+            o.standingUnitPrice, o.seatedQty > 0 ? o.seatedAmountOrZero() : null,
+            o.seatLines.stream().map(l -> new SeatLineDto(l.hallIndex, l.hallName, l.qty, l.unitPrice)).toList(),
+            o.cards(), o.studentTickets, o.studentUnitPrice, o.accessToken);
     }
 
     private TicketCategory lockCategory(TicketType type) {
