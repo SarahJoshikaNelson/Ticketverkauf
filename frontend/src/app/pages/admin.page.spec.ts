@@ -255,7 +255,11 @@ describe('Admin panel', () => {
 
     tab('Werkzeuge');
     const buttons = [...el.querySelectorAll('.tools-grid button')].map(text);
-    expect(buttons).toEqual(['Alle Bestellungen als CSV', 'Jetzt neu laden']);
+    expect(buttons).toEqual([
+      'Alle Bestellungen als CSV',
+      'Gedruckte Tickets als PDF herunterladen',
+      'Jetzt neu laden',
+    ]);
     expect(text(el.querySelector('.danger-zone')!)).toContain('keinen');
   });
 });

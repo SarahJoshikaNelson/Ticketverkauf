@@ -804,6 +804,30 @@ type SeatState = { order: Order; status: OrderStatus };
                   </button>
                 </section>
                 <section class="chart-card admin-card">
+                  <div class="card-title">
+                    <h2>Gedruckte Tickets</h2>
+                    <span>1 Ticket pro Seite</span>
+                  </div>
+                  <p class="tool-text">
+                    Alle gedruckten Ballkarten bezahlter, nicht stornierter Bestellungen als ein PDF
+                    (A6 quer, mit Name, Bestellung, Ticket-Nummer und QR-Code) – fertig zum Drucken
+                    und Schneiden.
+                  </p>
+                  <button
+                    class="button light compact"
+                    (click)="admin.downloadPrintedTickets()"
+                    [disabled]="admin.pdfBusy()"
+                    [attr.aria-busy]="admin.pdfBusy()"
+                  >
+                    <svg ballIcon="download"></svg>
+                    {{
+                      admin.pdfBusy()
+                        ? 'PDF wird erstellt …'
+                        : 'Gedruckte Tickets als PDF herunterladen'
+                    }}
+                  </button>
+                </section>
+                <section class="chart-card admin-card">
                   <div class="card-title"><h2>Daten aktualisieren</h2></div>
                   <p class="tool-text">
                     Lädt Bestellungen, Umsätze und den Saalplan neu – etwa nachdem jemand anderes
