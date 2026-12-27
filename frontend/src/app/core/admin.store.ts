@@ -57,6 +57,12 @@ export class AdminStore {
   readonly vorballSearch = signal('');
   readonly vorballFilter = signal<VorballView>('all');
   readonly vorballBusy = signal(false);
+  /** Vorball gratis links for the Maturanten. */
+  readonly vorballInvites = signal<PresaleToken[]>([]);
+  readonly vorballInviteResults = signal<PresaleInviteResult[] | null>(null);
+  readonly usedVorballInvites = computed(
+    () => this.vorballInvites().filter((t) => t.status === 'used').length,
+  );
   readonly vorballFiltered = computed(() => {
     const q = this.vorballSearch().trim().toLowerCase();
     const view = this.vorballFilter();
@@ -87,6 +93,8 @@ export class AdminStore {
           this.inviteResults.set(null);
           this.vorballOrders.set([]);
           this.vorballStats.set(null);
+          this.vorballInvites.set([]);
+          this.vorballInviteResults.set(null);
         });
     });
   }
@@ -109,12 +117,14 @@ export class AdminStore {
   /** Vorball orders and stats together; never rejects. */
   async loadVorball(): Promise<boolean> {
     try {
-      const [orders, stats] = await Promise.all([
+      const [orders, stats, invites] = await Promise.all([
         this.api.adminVorballOrders(),
         this.api.adminVorballStats(),
+        this.api.vorballInvites(),
       ]);
       this.vorballOrders.set(orders);
       this.vorballStats.set(stats);
+      this.vorballInvites.set(invites);
       return true;
     } catch (err) {
       const e = ApiError.from(err);
@@ -215,6 +225,28 @@ export class AdminStore {
       return false;
     } finally {
       this.presaleBusy.set(false);
+    }
+  }
+
+  /** E-mails a Vorball gratis link to each pasted address; `true` when every address was sent. */
+  async sendVorballInvites(text: string): Promise<boolean> {
+    if (this.vorballBusy() || !text.trim()) return false;
+    this.vorballBusy.set(true);
+    try {
+      const results = await this.api.sendVorballInvites(text);
+      this.vorballInviteResults.set(results);
+      const sent = results.filter((r) => r.status === 'sent' || r.status === 'resent').length;
+      this.toast.show(
+        sent === 1 ? '1 Gratis-Link verschickt.' : `${sent} Gratis-Links verschickt.`,
+      );
+      this.vorballInvites.set(await this.api.vorballInvites());
+      return sent === results.length;
+    } catch (err) {
+      const e = ApiError.from(err);
+      this.toast.show(e.status === 0 ? NETWORK_ERROR_MESSAGE : e.message);
+      return false;
+    } finally {
+      this.vorballBusy.set(false);
     }
   }
 

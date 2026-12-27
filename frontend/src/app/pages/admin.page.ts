@@ -7,7 +7,16 @@ import {
   SALE_MODE_LABELS,
   VorballView,
 } from '../core/admin.store';
-import { count, dateOnly, dateTime, money, paymentMethodText, ticketSummary } from '../core/format';
+import {
+  count,
+  dateOnly,
+  dateTime,
+  freeText,
+  isFree,
+  money,
+  paymentMethodText,
+  ticketSummary,
+} from '../core/format';
 import { HALL_OUTLINES } from '../core/hall-outlines';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
@@ -74,11 +83,7 @@ type SeatState = { order: Order; status: OrderStatus };
           </button>
         }
         <div class="side-note">
-          FINANZTEAM<br />Zahlungen abgleichen und Eintrittskarten freigeben.<br /><br /><a
-            href="#home"
-            class="text-link"
-            >Zur Ballwebsite</a
-          >
+          <a href="#home" class="text-link">Zur Ballwebsite</a>
         </div>
       </aside>
       <section class="admin-main">
@@ -123,6 +128,11 @@ type SeatState = { order: Order; status: OrderStatus };
                   <span class="metric-label">Einnahmen bezahlt</span>
                   <strong>{{ money(f.paidRevenue) }}</strong>
                   <small>{{ orders(f.ordersPaid) }} bezahlt</small>
+                  @if (f.committee.orders > 0) {
+                    <small class="kpi-committee"
+                      >davon {{ tickets(f.committee.tickets) }} Komitee (gratis, 0 €)</small
+                    >
+                  }
                 </article>
                 <article class="metric kpi kpi-pending">
                   <svg ballIcon="clock"></svg>
@@ -173,6 +183,16 @@ type SeatState = { order: Order; status: OrderStatus };
               </div>
 
               <section class="admin-alerts" aria-label="Zu erledigen">
+                @if (admissionTickets() > f.plannedTickets) {
+                  <p class="admin-alert over-plan" role="alert">
+                    <svg ballIcon="info"></svg>
+                    <span
+                      ><strong>Achtung: {{ tickets(admissionTickets()) }} verkauft</strong> –
+                      geplant waren höchstens {{ count(f.plannedTickets) }}. Absolutes Maximum:
+                      {{ count(admissionCapacity()) }}.</span
+                    >
+                  </p>
+                }
                 @if (f.ordersAwaitingPayment > 0) {
                   <button class="admin-alert" (click)="admin.showOrders('payment')">
                     <svg ballIcon="clock"></svg>
@@ -334,12 +354,26 @@ type SeatState = { order: Order; status: OrderStatus };
                             {{ dateOnly(o.created) }}
                             <small>{{ time(o.created) }} Uhr</small>
                             @if (o.paidAt) {
-                              <small class="paid-on">Bezahlt {{ dateOnly(o.paidAt) }}</small>
+                              <small class="paid-on"
+                                >{{ isFree(o) ? 'Gratis seit' : 'Bezahlt' }}
+                                {{ dateOnly(o.paidAt) }}</small
+                              >
                             }
                           </td>
-                          <td class="num amount">{{ money(o.amount) }}</td>
+                          <td class="num amount">
+                            @if (isFree(o)) {
+                              {{ money(0) }}
+                              <small class="free-note">gratis – nicht bezahlt</small>
+                            } @else {
+                              {{ money(o.amount) }}
+                            }
+                          </td>
                           <td>
-                            <span ballStatusBadge [status]="o.status"></span>
+                            <span
+                              ballStatusBadge
+                              [status]="o.status"
+                              [method]="o.paymentMethod"
+                            ></span>
                             <small class="missing" [class.warn]="o.status === 'payment'">{{
                               missing(o)
                             }}</small>
@@ -487,7 +521,12 @@ type SeatState = { order: Order; status: OrderStatus };
                     <svg ballIcon="check"></svg>
                     <span class="metric-label">Bezahlt</span>
                     <strong>{{ money(v.paidRevenue) }}</strong>
-                    <small>{{ orders(v.ordersPaid) }}</small>
+                    <small
+                      >{{ orders(v.ordersPaid) }}
+                      @if (v.freeCards > 0) {
+                        · {{ count(v.freeCards) }} gratis (Maturant:innen)
+                      }
+                    </small>
                   </article>
                   <article class="metric kpi kpi-pending">
                     <svg ballIcon="clock"></svg>
@@ -529,6 +568,45 @@ type SeatState = { order: Order; status: OrderStatus };
                   </button>
                 </div>
               }
+              <section class="chart-card admin-card vorball-gratis">
+                <div class="card-title"><h2>Gratis-Links für Maturant:innen</h2></div>
+                <form class="presale-invite" (submit)="sendVorballInvites($event)">
+                  <label class="field">
+                    <span>E-Mail-Adressen der Maturant:innen (eine pro Zeile)</span>
+                    <textarea
+                      name="emails"
+                      rows="6"
+                      required
+                      spellcheck="false"
+                      placeholder="vorname.nachname@students.htl-leonding.ac.at"
+                    ></textarea>
+                    <small
+                      >Jede Adresse bekommt einen persönlichen Link für genau 1 Vorball-Karte,
+                      gratis. Wer schon einen unbenutzten Link hat, bekommt denselben noch
+                      einmal.</small
+                    >
+                  </label>
+                  <button class="button compact" type="submit" [disabled]="admin.vorballBusy()">
+                    <svg ballIcon="mail"></svg>
+                    {{ admin.vorballBusy() ? 'Wird gesendet …' : 'Gratis-Links senden' }}
+                  </button>
+                </form>
+                @if (admin.vorballInviteResults(); as results) {
+                  <p class="tool-text presale-invite-result" role="status">
+                    {{ vorballInviteSent() }} von {{ results.length }}
+                    {{ results.length === 1 ? 'Adresse' : 'Adressen' }} verschickt.
+                  </p>
+                  @if (vorballInviteProblems().length) {
+                    <ul class="presale-invite-problems">
+                      @for (r of vorballInviteProblems(); track r.email) {
+                        <li>
+                          <strong>{{ r.email }}</strong> – {{ inviteProblem(r) }}
+                        </li>
+                      }
+                    </ul>
+                  }
+                }
+              </section>
               <section class="table-card admin-card vorball-orders">
                 <div class="table-toolbar">
                   <h2>Vorball-Bestellungen</h2>
@@ -586,20 +664,29 @@ type SeatState = { order: Order; status: OrderStatus };
                               </span>
                               <small>{{ dateTime(o.createdAt) }}</small>
                             </td>
-                            <td class="num">{{ money(o.totalAmount) }}</td>
+                            <td class="num">
+                              {{ money(o.totalAmount) }}
+                              @if (isFree(o)) {
+                                <small class="free-note">gratis – nicht bezahlt</small>
+                              }
+                            </td>
                             <td>
                               <span
                                 class="badge"
                                 [class.payment]="o.status === 'awaiting_payment'"
                                 [class.paid]="o.status === 'paid'"
+                                [class.free]="isFree(o)"
                                 [class.cancelled]="o.status === 'cancelled'"
-                                >{{ vorballStatus(o.status) }}</span
+                                >{{
+                                  isFree(o) ? freeText(o.paymentMethod) : vorballStatus(o.status)
+                                }}</span
                               >
                               @if (o.paymentDueAt) {
                                 <small>fällig bis {{ dateOnly(o.paymentDueAt) }}</small>
                               } @else if (o.paidAt) {
                                 <small
-                                  >bezahlt {{ dateOnly(o.paidAt)
+                                  >{{ o.paymentMethod === 'free' ? 'gratis' : 'bezahlt' }}
+                                  {{ dateOnly(o.paidAt)
                                   }}{{ o.paymentMethod === 'cash' ? ' · bar' : '' }}</small
                                 >
                               }
@@ -661,6 +748,69 @@ type SeatState = { order: Order; status: OrderStatus };
                   {{ admin.vorballFiltered().length }} von {{ admin.vorballOrders().length }}
                   Vorball-Bestellungen
                 </p>
+              </section>
+              <section class="table-card admin-card presale-tokens vorball-invites">
+                <div class="table-toolbar">
+                  <h2>Gratis-Links</h2>
+                  <span class="small muted"
+                    >{{ admin.vorballInvites().length }} verschickt ·
+                    {{ admin.usedVorballInvites() }} benutzt</span
+                  >
+                </div>
+                @if (admin.vorballInvites().length) {
+                  <div class="table-scroll">
+                    <table class="admin-table">
+                      <thead>
+                        <tr>
+                          <th>E-Mail</th>
+                          <th>Status</th>
+                          <th>Erstellt</th>
+                          <th>Benutzt</th>
+                          <th>Link</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (t of admin.vorballInvites(); track t.id) {
+                          <tr>
+                            <td>{{ t.email }}</td>
+                            <td>
+                              <span
+                                class="badge"
+                                [class.paid]="t.status === 'used'"
+                                [class.email]="t.status === 'unused'"
+                                >{{ t.status === 'used' ? 'Benutzt' : 'Offen' }}</span
+                              >
+                            </td>
+                            <td>{{ dateTime(t.createdAt) }}</td>
+                            <td>
+                              @if (t.usedAt) {
+                                {{ dateTime(t.usedAt) }}
+                                @if (t.orderId) {
+                                  <small class="mono">{{ t.orderId }}</small>
+                                }
+                              } @else {
+                                –
+                              }
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                class="copy-btn"
+                                [class.done]="copiedToken() === -t.id"
+                                (click)="copyLink(-t.id, t.link)"
+                                [attr.aria-label]="'Gratis-Link für ' + t.email + ' kopieren'"
+                              >
+                                {{ copiedToken() === -t.id ? 'Kopiert ✓' : 'Kopieren' }}
+                              </button>
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                } @else {
+                  <div class="empty">Noch keine Gratis-Links verschickt.</div>
+                }
               </section>
             }
             @case ('presale') {
@@ -827,24 +977,6 @@ type SeatState = { order: Order; status: OrderStatus };
                     }}
                   </button>
                 </section>
-                <section class="chart-card admin-card">
-                  <div class="card-title"><h2>Daten aktualisieren</h2></div>
-                  <p class="tool-text">
-                    Lädt Bestellungen, Umsätze und den Saalplan neu – etwa nachdem jemand anderes
-                    eine Zahlung erfasst hat.
-                  </p>
-                  <button class="button light compact" (click)="reload()" [disabled]="reloading()">
-                    {{ reloading() ? 'Wird geladen …' : 'Jetzt neu laden' }}
-                  </button>
-                </section>
-                <section class="chart-card admin-card danger-zone">
-                  <div class="card-title"><h2>Zurücksetzen</h2></div>
-                  <p class="tool-text">
-                    Im Live-Betrieb gibt es bewusst <strong>keinen</strong> Knopf, der alle
-                    Bestellungen löscht – echte Buchungen und Zahlungen dürfen nicht durch einen
-                    Fehlklick verschwinden. Einzelne Bestellungen storniert ihr im Detail-Dialog.
-                  </p>
-                </section>
               </div>
             }
           }
@@ -928,6 +1060,26 @@ export class AdminPage {
     if (await this.admin.sendInvites(field.value)) form.reset();
   }
 
+  /** Vorball gratis links: addresses of the last run that were not sent, and how many were. */
+  readonly vorballInviteProblems = computed(() =>
+    (this.admin.vorballInviteResults() ?? []).filter(
+      (r) => r.status === 'invalid' || r.status === 'failed',
+    ),
+  );
+  readonly vorballInviteSent = computed(
+    () =>
+      (this.admin.vorballInviteResults() ?? []).filter(
+        (r) => r.status === 'sent' || r.status === 'resent',
+      ).length,
+  );
+
+  async sendVorballInvites(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    const form = event.target as HTMLFormElement;
+    const field = form.elements.namedItem('emails') as HTMLTextAreaElement;
+    if (await this.admin.sendVorballInvites(field.value)) form.reset();
+  }
+
   inviteProblem(r: PresaleInviteResult): string {
     return r.status === 'invalid'
       ? 'keine gültige Adresse'
@@ -1002,6 +1154,14 @@ export class AdminPage {
   );
   readonly freeTickets = computed(() => this.categories().reduce((n, c) => n + c.free, 0));
   readonly capacity = computed(() => this.categories().reduce((n, c) => n + c.capacity, 0));
+  private readonly standing = computed(() => this.categories().find((c) => c.type === 'standing'));
+  /** Admission (standard) tickets held by non-cancelled orders, paid or not. */
+  readonly admissionTickets = computed(() => {
+    const c = this.standing();
+    return c ? c.paid + c.awaitingPayment + c.unconfirmed : 0;
+  });
+  /** Hard limit of admission tickets (the Standard-Ticket quota). */
+  readonly admissionCapacity = computed(() => this.standing()?.capacity ?? 0);
   /** Seat key `hall-table-seat` → the non-cancelled order holding it. */
   private readonly seatMap = computed(() => {
     const map = new Map<string, SeatState>();
@@ -1019,6 +1179,8 @@ export class AdminPage {
   readonly saleModeLabels = SALE_MODE_LABELS;
   readonly ticketSummary = ticketSummary;
   readonly paymentMethodText = paymentMethodText;
+  readonly isFree = isFree;
+  readonly freeText = freeText;
 
   readonly dateOnly = dateOnly;
 
@@ -1027,7 +1189,7 @@ export class AdminPage {
     return dateTime(iso).split(', ')[1] ?? '';
   }
 
-  /** `CARS-0001 – CARS-0003` for a run of numbers, otherwise all of them. */
+  /** `001001 – 001003` for a run of numbers, otherwise all of them. */
   ticketNumbers(o: Order): string {
     const nums = (o.tickets ?? []).map((t) => t.ticketNumber);
     const n = nums.map((x) => Number(x.replace(/\D/g, '')));
@@ -1052,6 +1214,7 @@ export class AdminPage {
           ? `Zahlung fehlt · fällig bis ${dateOnly(o.paymentDueAt)}`
           : 'Zahlung fehlt';
       case 'paid':
+        if (isFree(o)) return 'Nicht bezahlt – Komitee-Ticket (gratis)';
         return o.paymentMethod ? `Erledigt · ${paymentMethodText[o.paymentMethod]}` : 'Erledigt';
       default:
         return 'Storniert – nichts mehr zu tun';

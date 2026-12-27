@@ -1358,6 +1358,13 @@ summary:focus-visible {
 .admin-alert.quiet .icon {
   color: #5b6e76;
 }
+.admin-alert.over-plan {
+  border-color: #e7b7b0;
+  background: #fdecea;
+}
+.admin-alert.over-plan .icon {
+  color: #a3271b;
+}
 .admin-alert.done {
   border-color: #c9dec2;
   background: #edf5e9;
@@ -1891,4 +1898,16 @@ button.admin-alert.quiet:hover {
   display: inline-block;
   margin-right: 10px;
   white-space: nowrap;
+}
+
+/* ---- Free orders (committee tickets, Vorball gratis links): clearly marked as not paid --------- */
+
+.badge.free {
+  background: #e7eef8;
+  color: #24508f;
+}
+.free-note {
+  display: block;
+  color: #24508f;
+  font-weight: 500;
 }

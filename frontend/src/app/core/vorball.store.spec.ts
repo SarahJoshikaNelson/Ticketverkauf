@@ -115,6 +115,70 @@ describe('VorballStore (Vorball am Empire)', () => {
     expect(sessionStorage.getItem('ball-vorball-last-order')).toBeNull();
   });
 
+  it('a gratis link fixes the order to 1 free Vorball-Ticket for the invited address', async () => {
+    const resolving = store.resolve('gratis-token');
+    http.expectOne((r) => r.url.endsWith('/vorball/availability')).flush(availability());
+    await flushMicrotasks();
+    http
+      .expectOne((r) => r.url.endsWith('/vorball/gratis/validate'))
+      .flush({ valid: true, email: 'matura@example.invalid', used: false });
+    await resolving;
+
+    expect(store.gratis()).toBe(true);
+    expect(store.qty()).toEqual({ event: 1, season: 0 });
+    expect(store.total()).toBe(0);
+    store.change('event', 1); // fixed while the link is active
+    expect(store.quantity()).toBe(1);
+    expect(sessionStorage.getItem('ball-vorball-gratis')).toBe('gratis-token');
+
+    const done = store.placeOrder('Mia', 'Matura', 'egal@example.invalid', true);
+    const req = http.expectOne((r) => r.url.endsWith('/vorball/orders'));
+    expect(req.request.body).toEqual({
+      firstName: 'Mia',
+      lastName: 'Matura',
+      email: 'matura@example.invalid',
+      quantityEvent: 1,
+      quantitySeason: 0,
+      consent: true,
+      gratisToken: 'gratis-token',
+    });
+    req.flush({
+      id: 'VORBALL-2026-FREE22',
+      firstName: 'Mia',
+      lastName: 'Matura',
+      email: 'matura@example.invalid',
+      quantityEvent: 1,
+      quantitySeason: 0,
+      unitPriceEvent: 0,
+      unitPriceSeason: 10,
+      totalAmount: 0,
+      status: 'paid',
+      paymentMethod: 'free',
+      pickedUp: false,
+      createdAt: '2026-12-27T10:00:00+01:00',
+    } as VorballOrder);
+    await done;
+    await flushMicrotasks();
+    http.expectOne((r) => r.url.endsWith('/vorball/availability')).flush(availability(999));
+    await flushMicrotasks();
+
+    // Used up: the next order is a normal one.
+    expect(store.gratis()).toBe(false);
+    expect(sessionStorage.getItem('ball-vorball-gratis')).toBeNull();
+  });
+
+  it('a used gratis link is explained and forgotten', async () => {
+    const resolving = store.resolve('alt');
+    http.expectOne((r) => r.url.endsWith('/vorball/availability')).flush(availability());
+    await flushMicrotasks();
+    http
+      .expectOne((r) => r.url.endsWith('/vorball/gratis/validate'))
+      .flush({ valid: false, used: true });
+    await resolving;
+    expect(store.gratis()).toBe(false);
+    expect(store.gratisError()).toContain('bereits');
+  });
+
   it('explains a sold-out category and reduces the selection to what is left', async () => {
     await load(availability(5, 500));
     store.change('event', 5);

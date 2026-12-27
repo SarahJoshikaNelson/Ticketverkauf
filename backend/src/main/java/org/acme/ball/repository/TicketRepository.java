@@ -1,6 +1,7 @@
 package org.acme.ball.repository;
 
 import io.quarkus.hibernate.orm.panache.PanacheRepository;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
@@ -35,19 +36,58 @@ public class TicketRepository implements PanacheRepository<Ticket> {
     }
 
     /**
-     * Tickets with a printed ball card of all non-cancelled orders, with order and seat, by booking
-     * number and then ticket number (so the cards of one order stay together).
+     * Tickets with a printed ball card of all non-cancelled orders, with order and seat, by ticket
+     * number: the pages come out in the same order as the print shop's numbered cards (the cards of
+     * one order have consecutive numbers, so they stay together).
      */
     public List<Ticket> findPrinted() {
         return getEntityManager().createQuery("""
                 select t from Ticket t join fetch t.order o left join fetch t.seat s left join fetch s.table
                 where t.printedTicket = true and o.status <> :cancelled
-                order by o.code, t.ticketNumber""", Ticket.class)
+                order by t.ticketNumber""", Ticket.class)
             .setParameter("cancelled", OrderStatus.CANCELLED)
             .getResultList();
     }
 
-    public TicketCounter lockCounter() {
-        return getEntityManager().find(TicketCounter.class, TicketCounter.ID, LockModeType.PESSIMISTIC_WRITE);
+    /**
+     * Printed cards still owed to unpaid orders (they get their numbers once paid): reserved from the
+     * printed range already, so it cannot be oversold.
+     */
+    public long pendingPrintedCards() {
+        return getEntityManager().createQuery("""
+                select coalesce(sum(case when o.standingQty > o.seatedQty then o.standingQty else o.seatedQty end), 0)
+                from TicketOrder o where o.printed = true and o.status in :open""", Long.class)
+            .setParameter("open", List.of(OrderStatus.EMAIL, OrderStatus.PAYMENT))
+            .getSingleResult();
+    }
+
+    /**
+     * Row-locks the counter of one number range ({@link TicketCounter#DIGITAL} or
+     * {@link TicketCounter#PRINTED}), creating it with {@code start} on first use. A counter below
+     * {@code start} (e.g. after the range moved) jumps up to it.
+     */
+    public TicketCounter lockCounter(long id, int start) {
+        var em = getEntityManager();
+        TicketCounter counter = em.find(TicketCounter.class, id, LockModeType.PESSIMISTIC_WRITE);
+        if (counter == null) {
+            try {
+                QuarkusTransaction.requiringNew().run(() -> {
+                    TicketCounter row = new TicketCounter();
+                    row.id = id;
+                    row.nextNumber = start;
+                    getEntityManager().persist(row);
+                });
+            } catch (RuntimeException e) {
+                // created by a parallel request meanwhile (duplicate key); the lock below decides
+            }
+            counter = em.find(TicketCounter.class, id, LockModeType.PESSIMISTIC_WRITE);
+            if (counter == null) {
+                throw new IllegalStateException("ticket_counter row " + id + " missing");
+            }
+        }
+        if (counter.nextNumber < start) {
+            counter.nextNumber = start;
+        }
+        return counter;
     }
 }

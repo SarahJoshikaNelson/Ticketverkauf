@@ -61,6 +61,8 @@ export function viennaDatePlusDays(from: number, days: number): string {
 export const paymentMethodText: Record<PaymentMethod, string> = {
   transfer: 'Überweisung',
   cash: 'Bar',
+  committee: 'Komitee (gratis)',
+  free: 'Gratis-Link (Maturant:in)',
 };
 
 export const shortDate = (isoDay: string): string =>
@@ -108,6 +110,14 @@ export const ticketSummary = (o: Pick<Order, 'standingQty' | 'seatedQty'>): stri
 /** Tickets of one kind in an order (or all of them). */
 export const ticketsOf = (o: Order, type: TicketType | null): number =>
   type === null ? o.qty : type === 'standing' ? o.standingQty : o.seatedQty;
+
+/** Paid without money: committee tickets (Maturaball) or a gratis-link card (Vorball). */
+export const isFree = (o: { status: string; paymentMethod?: PaymentMethod | null }): boolean =>
+  o.status === 'paid' && (o.paymentMethod === 'committee' || o.paymentMethod === 'free');
+
+/** Badge text of a free order. */
+export const freeText = (method?: PaymentMethod | null): string =>
+  method === 'free' ? 'Gratis · Maturant:in' : 'Gratis · Komitee';
 
 export const statusText: Record<OrderStatus, string> = {
   email: 'E-Mail unbestätigt',
@@ -220,6 +230,7 @@ export function ordersCsv(orders: Order[], halls: string[]): string {
       'Bestellt',
       'Bezahlt am',
       'Zahlungsart',
+      'Tatsächlich bezahlt',
       'Ticket-Nummern',
       'HTL-Schüler-Tickets',
     ],
@@ -235,13 +246,18 @@ export function ordersCsv(orders: Order[], halls: string[]): string {
       o.printed ? 'Ja' : 'Nein',
       o.printFee.toFixed(2).replace('.', ','),
       o.amount.toFixed(2).replace('.', ','),
-      statusText[o.status],
+      isFree(o) ? freeText(o.paymentMethod) : statusText[o.status],
       seatsByTable(o.seats)
         .map((t) => tableSeatsLabel(t, halls))
         .join(' | '),
       o.created,
       o.paidAt ?? '',
       o.paymentMethod ? paymentMethodText[o.paymentMethod] : '',
+      o.status !== 'paid'
+        ? ''
+        : isFree(o)
+          ? '0,00 (gratis, nicht bezahlt)'
+          : o.amount.toFixed(2).replace('.', ','),
       (o.tickets ?? []).map((t) => t.ticketNumber).join(' | '),
       o.studentTickets ?? 0,
     ]),

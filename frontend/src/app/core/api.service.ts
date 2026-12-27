@@ -237,6 +237,32 @@ export class ApiService {
     return this.call(firstValueFrom(this.http.post<VorballOrder>(url, {})));
   }
 
+  /** E-mails a Vorball gratis link (1 free card) to every address in `text`. */
+  sendVorballInvites(text: string): Promise<PresaleInviteResult[]> {
+    return this.call(
+      firstValueFrom(
+        this.http.post<PresaleInviteResult[]>(`${this.base}/admin/vorball/invite`, { text }),
+      ),
+    );
+  }
+
+  vorballInvites(): Promise<PresaleToken[]> {
+    return this.call(
+      firstValueFrom(this.http.get<PresaleToken[]>(`${this.base}/admin/vorball/invites`)),
+    );
+  }
+
+  /** Checks a Vorball gratis link without using it up. */
+  validateVorballGratis(token: string): Promise<PresaleValidation> {
+    return this.call(
+      firstValueFrom(
+        this.http.get<PresaleValidation>(`${this.base}/vorball/gratis/validate`, {
+          params: { token },
+        }),
+      ),
+    );
+  }
+
   presaleTokens(): Promise<PresaleToken[]> {
     return this.call(
       firstValueFrom(this.http.get<PresaleToken[]>(`${this.base}/admin/presale/tokens`)),
@@ -348,7 +374,7 @@ export class ApiService {
     return `${this.base}/orders/${encodeURIComponent(orderId)}/payment-qr${token ? '?t=' + encodeURIComponent(token) : ''}`;
   }
 
-  /** URL of a paid ticket's QR code image, by ticket number (`CARS-0001`). */
+  /** URL of a paid ticket's QR code image, by ticket number (`001001`). */
   ticketQrUrl(orderId: string, ticketNumber: string, token?: string | null): string {
     return `${this.base}/orders/${encodeURIComponent(orderId)}/tickets/${encodeURIComponent(ticketNumber)}/qr${token ? '?t=' + encodeURIComponent(token) : ''}`;
   }

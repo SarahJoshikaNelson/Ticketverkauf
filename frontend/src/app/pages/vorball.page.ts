@@ -1,4 +1,6 @@
+import { Location } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { dateOnly, money } from '../core/format';
 import { ModalService } from '../core/modal.service';
 import { SessionService } from '../core/session.service';
@@ -35,6 +37,21 @@ import { IconDirective } from '../layout/icon.directive';
         <div class="notice vorball-notice" role="note">
           <svg ballIcon="info"></svg><span>{{ pickupHint }}</span>
         </div>
+        @if (vorball.gratis() && !vorball.lastOrder()) {
+          <div class="notice green presale-notice vorball-gratis-notice" role="status">
+            <svg ballIcon="check"></svg>
+            <span
+              ><strong>Gratis-Karte für Maturant:innen</strong
+              >{{ vorball.gratisEmail() ? ' – für ' + vorball.gratisEmail() : '' }}. Dein Link gilt
+              für genau 1 Vorball-Karte, du musst nichts bezahlen.</span
+            >
+          </div>
+        }
+        @if (vorball.gratisError(); as err) {
+          <div class="notice presale-notice vorball-gratis-error" role="alert">
+            <svg ballIcon="info"></svg> {{ err }}
+          </div>
+        }
       </div>
       @if (!vorball.availability()) {
         <div class="empty vorball-empty">
@@ -62,7 +79,9 @@ import { IconDirective } from '../layout/icon.directive';
               <div class="cart-row">
                 <span class="cart-label"
                   >{{ o.quantityEvent }} × Vorball-Ticket ({{ vorball.dayMonth() }})</span
-                ><span class="cart-price">{{ money(o.unitPriceEvent * o.quantityEvent) }}</span>
+                ><span class="cart-price">{{
+                  o.paymentMethod === 'free' ? 'gratis' : money(o.unitPriceEvent * o.quantityEvent)
+                }}</span>
               </div>
             }
             @if (o.quantitySeason > 0) {
@@ -154,10 +173,15 @@ import { IconDirective } from '../layout/icon.directive';
           <div class="notice vorball-notice">
             <svg ballIcon="ticket"></svg
             ><span
-              ><strong>{{ pickupShort }}</strong> Sobald deine Zahlung da ist, bekommst du eine
-              E-Mail und kannst deine Karten an der HTL abholen. Bitte bring die Reservierungsnummer
-              mit.</span
-            >
+              ><strong>{{ pickupShort }}</strong>
+              @if (o.paymentMethod === 'free') {
+                Deine Gratis-Karte liegt abholbereit an der HTL – du musst nichts bezahlen. Bitte
+                bring die Reservierungsnummer mit.
+              } @else {
+                Sobald deine Zahlung da ist, bekommst du eine E-Mail und kannst deine Karten an der
+                HTL abholen. Bitte bring die Reservierungsnummer mit.
+              }
+            </span>
           </div>
           <button class="button light" (click)="vorball.newOrder()">
             Weitere Karten reservieren
@@ -166,64 +190,74 @@ import { IconDirective } from '../layout/icon.directive';
       } @else {
         <div class="booking-layout vorball-layout">
           <div class="booking-content">
-            <section class="panel">
-              <h2>Welche Karten möchtest du?</h2>
-              <p class="small muted combine-hint">
-                Beide Arten in einer Bestellung kombinierbar – bis zu
-                {{ vorball.maxPerOrder() }} Karten insgesamt.
-              </p>
-              @if (vorball.conflict(); as msg) {
-                <div class="notice" role="alert"><svg ballIcon="info"></svg> {{ msg }}</div>
-              }
-              <div class="choice-grid ticket-kinds">
-                @for (c of vorball.categories(); track c.type) {
-                  <div
-                    class="choice ticket-kind"
-                    [class.selected]="vorball.qty()[c.type] > 0"
-                    [class.sold-out]="c.remaining === 0"
-                  >
-                    <svg [ballIcon]="c.type === 'event' ? 'ticket' : 'calendar'"></svg>
-                    <h3>
-                      {{ c.name }}
-                      {{ c.type === 'event' ? '(' + vorball.dayMonth() + ')' : '(1× Eintritt)' }}
-                    </h3>
-                    <p>{{ c.description }}</p>
-                    <strong>{{ money(c.price) }}</strong>
-                    <small class="student-price">Physische Karte · Abholung an der HTL</small>
-                    <span class="ticket-availability" [class.sold-out]="c.remaining === 0">
-                      @if (c.remaining === 0) {
-                        Ausverkauft
-                      } @else {
-                        <b>{{ c.remaining }}</b>&nbsp;/ {{ c.capacity }} verfügbar
-                      }
-                    </span>
-                    <div class="kind-action">
-                      <span [id]="'vb-qty-' + c.type">Anzahl</span>
-                      <div
-                        class="quantity"
-                        role="group"
-                        [attr.aria-labelledby]="'vb-qty-' + c.type"
-                      >
-                        <button
-                          (click)="vorball.change(c.type, -1)"
-                          [attr.aria-label]="'Eine Karte weniger: ' + c.name"
-                          [disabled]="vorball.qty()[c.type] === 0"
+            @if (vorball.gratis()) {
+              <section class="panel vorball-gratis-panel">
+                <h2>Deine Gratis-Karte.</h2>
+                <p class="small muted">
+                  1 × Vorball-Ticket ({{ vorball.dayMonth() }}) – physische Karte, Abholung an der
+                  HTL. Weitere Karten kannst du danach ganz normal reservieren.
+                </p>
+              </section>
+            } @else {
+              <section class="panel">
+                <h2>Welche Karten möchtest du?</h2>
+                <p class="small muted combine-hint">
+                  Beide Arten in einer Bestellung kombinierbar – bis zu
+                  {{ vorball.maxPerOrder() }} Karten insgesamt.
+                </p>
+                @if (vorball.conflict(); as msg) {
+                  <div class="notice" role="alert"><svg ballIcon="info"></svg> {{ msg }}</div>
+                }
+                <div class="choice-grid ticket-kinds">
+                  @for (c of vorball.categories(); track c.type) {
+                    <div
+                      class="choice ticket-kind"
+                      [class.selected]="vorball.qty()[c.type] > 0"
+                      [class.sold-out]="c.remaining === 0"
+                    >
+                      <svg [ballIcon]="c.type === 'event' ? 'ticket' : 'calendar'"></svg>
+                      <h3>
+                        {{ c.name }}
+                        {{ c.type === 'event' ? '(' + vorball.dayMonth() + ')' : '(1× Eintritt)' }}
+                      </h3>
+                      <p>{{ c.description }}</p>
+                      <strong>{{ money(c.price) }}</strong>
+                      <small class="student-price">Physische Karte · Abholung an der HTL</small>
+                      <span class="ticket-availability" [class.sold-out]="c.remaining === 0">
+                        @if (c.remaining === 0) {
+                          Ausverkauft
+                        } @else {
+                          <b>{{ c.remaining }}</b>&nbsp;/ {{ c.capacity }} verfügbar
+                        }
+                      </span>
+                      <div class="kind-action">
+                        <span [id]="'vb-qty-' + c.type">Anzahl</span>
+                        <div
+                          class="quantity"
+                          role="group"
+                          [attr.aria-labelledby]="'vb-qty-' + c.type"
                         >
-                          −</button
-                        ><span aria-live="polite">{{ vorball.qty()[c.type] }}</span
-                        ><button
-                          (click)="vorball.change(c.type, 1)"
-                          [attr.aria-label]="'Eine Karte mehr: ' + c.name"
-                          [disabled]="vorball.qty()[c.type] >= vorball.max(c.type)"
-                        >
-                          +
-                        </button>
+                          <button
+                            (click)="vorball.change(c.type, -1)"
+                            [attr.aria-label]="'Eine Karte weniger: ' + c.name"
+                            [disabled]="vorball.qty()[c.type] === 0"
+                          >
+                            −</button
+                          ><span aria-live="polite">{{ vorball.qty()[c.type] }}</span
+                          ><button
+                            (click)="vorball.change(c.type, 1)"
+                            [attr.aria-label]="'Eine Karte mehr: ' + c.name"
+                            [disabled]="vorball.qty()[c.type] >= vorball.max(c.type)"
+                          >
+                            +
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                }
-              </div>
-            </section>
+                  }
+                </div>
+              </section>
+            }
             <section class="panel vorball-form-panel">
               <h2>Deine Daten</h2>
               <form id="vorball-form" (submit)="submit($event)">
@@ -253,11 +287,16 @@ import { IconDirective } from '../layout/icon.directive';
                     name="email"
                     type="email"
                     autocomplete="email"
-                    [value]="prefill().email"
+                    [value]="vorball.gratis() ? (vorball.gratisEmail() ?? '') : prefill().email"
+                    [readOnly]="vorball.gratis()"
                     placeholder="du@example.at"
                     required
                     maxlength="180"
-                  /><small>Hierher schicken wir Zahlungsdaten und die Abholinfo.</small></label
+                  /><small>{{
+                    vorball.gratis()
+                      ? 'Die Gratis-Karte gehört zur Adresse aus deiner Einladung.'
+                      : 'Hierher schicken wir Zahlungsdaten und die Abholinfo.'
+                  }}</small></label
                 >
                 <label class="check-field"
                   ><input name="consent" type="checkbox" required /><span
@@ -283,7 +322,9 @@ import { IconDirective } from '../layout/icon.directive';
                 @if (vorball.qty()[c.type] > 0) {
                   <div class="cart-row">
                     <span class="cart-label">{{ vorball.qty()[c.type] }} × {{ c.name }}</span
-                    ><span class="cart-price">{{ money(c.price * vorball.qty()[c.type]) }}</span>
+                    ><span class="cart-price">{{
+                      vorball.gratis() ? 'gratis' : money(c.price * vorball.qty()[c.type])
+                    }}</span>
                   </div>
                 }
               }
@@ -302,13 +343,19 @@ import { IconDirective } from '../layout/icon.directive';
                   ? 'Wird reserviert …'
                   : vorball.quantity() === 0
                     ? 'Wähle mindestens 1 Karte'
-                    : 'Verbindlich reservieren'
+                    : vorball.gratis()
+                      ? 'Gratis-Karte sichern'
+                      : 'Verbindlich reservieren'
               }}
             </button>
-            <p>
-              <svg ballIcon="wallet"></svg> Bezahlung per Überweisung innerhalb von
-              {{ vorball.availability()?.paymentDeadlineDays ?? 7 }} Tagen.
-            </p>
+            @if (vorball.gratis()) {
+              <p><svg ballIcon="check"></svg> Gratis mit deinem Link – nichts zu bezahlen.</p>
+            } @else {
+              <p>
+                <svg ballIcon="wallet"></svg> Bezahlung per Überweisung innerhalb von
+                {{ vorball.availability()?.paymentDeadlineDays ?? 7 }} Tagen.
+              </p>
+            }
             <p><svg ballIcon="ticket"></svg> {{ pickupShort }}</p>
           </aside>
         </div>
@@ -352,6 +399,12 @@ export class VorballPage {
   });
 
   constructor() {
+    // The gratis link was checked by the resolver and kept in sessionStorage: drop the token from
+    // the address bar, so it is not shared by accident.
+    if (inject(ActivatedRoute).snapshot.queryParamMap.has('gratis')) {
+      const location = inject(Location);
+      setTimeout(() => location.replaceState('/vorball'));
+    }
     // Keep the counters fresh while the page is open.
     const poll = setInterval(() => {
       if (!this.vorball.busy() && !this.vorball.lastOrder()) void this.vorball.load();

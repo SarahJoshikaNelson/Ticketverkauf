@@ -1,6 +1,8 @@
 package org.acme.ball.service;
 
+import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -8,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.TicketDto;
 import org.acme.ball.entity.Seat;
 import org.acme.ball.entity.Ticket;
@@ -17,20 +20,51 @@ import org.acme.ball.entity.TicketType;
 import org.acme.ball.repository.TicketRepository;
 
 /**
- * Admission tickets: issued once per paid order (one per person, consecutive numbers
- * {@code CARS-0001}…, a random QR token each).
+ * Admission tickets: issued once per paid order (one per person, a random QR token each). Numbers
+ * are six digits ({@code 000001}…) from two ranges ({@code ball.tickets.*}): orders with printed ball
+ * cards use the printed range (like the print shop's numbered cards, default 1–1000), digital-only
+ * orders the range above it (default from 1001), so no number exists twice.
  */
 @ApplicationScoped
 public class TicketService {
 
     private final TicketRepository repo;
+    private final BallConfig.Tickets ranges;
 
-    public TicketService(TicketRepository repo) {
+    public TicketService(TicketRepository repo, BallConfig config) {
         this.repo = repo;
+        this.ranges = config.tickets();
+    }
+
+    /** The ranges must not overlap, or a number could be given out twice: refuse to start. */
+    void checkRanges(@Observes StartupEvent event) {
+        if (ranges.printedStart() < 1 || ranges.printedEnd() < ranges.printedStart()
+            || ranges.digitalStart() <= ranges.printedEnd()) {
+            throw new IllegalStateException("Ungültige Ticketnummern-Bereiche: gedruckt %d–%d, digital ab %d "
+                .formatted(ranges.printedStart(), ranges.printedEnd(), ranges.digitalStart())
+                + "(TICKET_DIGITAL_START muss über TICKET_PRINTED_END liegen)");
+        }
     }
 
     public static String ticketNumber(int n) {
-        return "CARS-%04d".formatted(n);
+        return "%06d".formatted(n);
+    }
+
+    /**
+     * Order creation with printed cards: rejects the order when the printed range has no room left
+     * for its cards. Counts the numbers given out so far plus the cards of unpaid printed orders,
+     * under the printed counter's row lock, so parallel orders cannot oversell the range.
+     */
+    public void reservePrintedNumbers(int cards) {
+        TicketCounter counter = repo.lockCounter(TicketCounter.PRINTED, ranges.printedStart());
+        long taken = (counter.nextNumber - ranges.printedStart()) + repo.pendingPrintedCards();
+        long left = ranges.printedEnd() - ranges.printedStart() + 1 - taken;
+        if (cards > left) {
+            throw ApiException.conflict("PRINTED_SOLD_OUT", left <= 0
+                ? "Gedruckte Tickets sind leider ausverkauft. Bitte bestelle ohne gedruckte Tickets."
+                : "Es gibt nur noch " + left + " gedruckte Tickets. Bitte wähle weniger Tickets oder bestelle "
+                    + "ohne gedruckte Tickets.");
+        }
     }
 
     /** Text encoded in a ticket's QR code: only the random token, never the guessable number. */
@@ -41,13 +75,22 @@ public class TicketService {
     /**
      * Creates the order's tickets, if it has none yet. Runs inside the payment transaction: the
      * counter row lock keeps the numbering consecutive, and a rollback discards the numbers again.
+     * Printed orders draw from the printed range, all others from the digital range.
      */
     public List<Ticket> issue(TicketOrder order) {
         List<Ticket> existing = repo.findByOrder(order);
         if (!existing.isEmpty()) {
             return existing;
         }
-        TicketCounter counter = repo.lockCounter();
+        TicketCounter counter = order.printed
+            ? repo.lockCounter(TicketCounter.PRINTED, ranges.printedStart())
+            : repo.lockCounter(TicketCounter.DIGITAL, ranges.digitalStart());
+        // Order creation reserves room in the printed range; this only guards against a range that
+        // was made smaller after the order was placed.
+        if (order.printed && counter.nextNumber + order.cards() - 1 > ranges.printedEnd()) {
+            throw ApiException.conflict("PRINTED_NUMBERS_EXHAUSTED", "Die Nummern für gedruckte Tickets sind "
+                + "aufgebraucht (bis " + ticketNumber(ranges.printedEnd()) + "). Bitte TICKET_PRINTED_END erhöhen.");
+        }
         List<Ticket> issued = new ArrayList<>();
         for (int i = 0; i < order.cards(); i++) {
             Ticket t = new Ticket();

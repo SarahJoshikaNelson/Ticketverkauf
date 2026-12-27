@@ -1,5 +1,10 @@
 package org.acme.ball.api;
 
+import java.time.Instant;
+import org.acme.ball.service.VorballInviteService;
+import org.acme.ball.dto.PresaleTokenDto;
+import org.acme.ball.dto.PresaleInviteResultDto;
+import org.acme.ball.dto.PresaleInviteRequest;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
@@ -18,9 +23,25 @@ import org.acme.ball.service.VorballService;
 public class VorballAdminResource {
 
     private final VorballService vorball;
+    private final VorballInviteService invites;
 
-    public VorballAdminResource(VorballService vorball) {
+    public VorballAdminResource(VorballService vorball, VorballInviteService invites) {
         this.vorball = vorball;
+        this.invites = invites;
+    }
+
+    /** Sends a gratis link (1 free Vorball-Ticket) to each address; one result per address. */
+    @POST
+    @Path("/invite")
+    public List<PresaleInviteResultDto> invite(PresaleInviteRequest request) {
+        return invites.invite(request == null ? null : request.emails(), request == null ? null : request.text(),
+            Instant.now());
+    }
+
+    @GET
+    @Path("/invites")
+    public List<PresaleTokenDto> invites() {
+        return invites.all();
     }
 
     /** {@code ?q=} name, e-mail or reference code; {@code ?status=awaiting_payment|paid|cancelled}. */
@@ -40,7 +61,12 @@ public class VorballAdminResource {
     @POST
     @Path("/orders/{id}/paid")
     public VorballOrderDto markPaid(@PathParam("id") String id, @QueryParam("method") String method) {
-        return vorball.markPaid(id, PaymentMethod.parse(method));
+        PaymentMethod m = PaymentMethod.parse(method);
+        if (!m.paysMoney()) {
+            throw org.acme.ball.service.ApiException.badRequest("INVALID_PAYMENT_METHOD",
+                "Vorball-Bestellungen werden per Überweisung oder bar bezahlt.");
+        }
+        return vorball.markPaid(id, m);
     }
 
     /** {@code ?pickedUp=false} takes a mis-click back; default {@code true}. */

@@ -204,6 +204,68 @@ class VorballTest {
         order(body("x@example.invalid", 1, 0)).statusCode(201);
     }
 
+    // ---- gratis links for the Maturanten -------------------------------------------------------------
+
+    private static String gratisLink(String email) {
+        given().header("Authorization", admin()).contentType(ContentType.JSON)
+            .body(Map.of("text", email)).post("/api/admin/vorball/invite").then().statusCode(200)
+            .body("[0].status", equalTo("sent"));
+        return given().header("Authorization", admin()).get("/api/admin/vorball/invites").then().statusCode(200)
+            .extract().path("find { it.email == '" + email + "' }.token");
+    }
+
+    private static Map<String, Object> gratisBody(String token, int event, int season) {
+        Map<String, Object> b = body("andere@example.invalid", event, season);
+        b.put("gratisToken", token);
+        return b;
+    }
+
+    @Test
+    void aGratisLinkGivesExactlyOneFreeCardReadyForPickup() {
+        String token = gratisLink("matura@example.invalid");
+        Mail invite = mailbox.getMailsSentTo("matura@example.invalid").getLast();
+        assertTrue(invite.getHtml().contains("#vorball?gratis=" + token));
+        given().get("/api/vorball/gratis/validate?token=" + token).then().statusCode(200)
+            .body("valid", equalTo(true)).body("email", equalTo("matura@example.invalid"));
+
+        // Only exactly one event card.
+        order(gratisBody(token, 2, 0)).statusCode(400).body("code", equalTo("VORBALL_GRATIS_ONE_CARD"));
+        order(gratisBody(token, 0, 1)).statusCode(400).body("code", equalTo("VORBALL_GRATIS_ONE_CARD"));
+        order(gratisBody("nicht-echt", 1, 0)).statusCode(403).body("code", equalTo("VORBALL_GRATIS_INVALID"));
+
+        String id = order(gratisBody(token, 1, 0)).statusCode(201)
+            .body("totalAmount", money("0.00")).body("status", equalTo("paid"))
+            .body("paymentMethod", equalTo("free")).body("payment", nullValue())
+            // The card belongs to the invited address, whatever was typed in.
+            .body("email", equalTo("matura@example.invalid"))
+            .extract().path("id");
+        Mail free = mailbox.getMailsSentTo("matura@example.invalid").getLast();
+        assertTrue(free.getSubject().startsWith("Gratis-Karte reserviert"), free.getSubject());
+        assertTrue(!free.getHtml().contains("IBAN"), "nothing to pay");
+
+        // One link, one card.
+        order(gratisBody(token, 1, 0)).statusCode(409).body("code", equalTo("VORBALL_GRATIS_USED"));
+        given().get("/api/vorball/gratis/validate?token=" + token).then().body("valid", equalTo(false))
+            .body("used", equalTo(true));
+
+        given().header("Authorization", admin()).get("/api/admin/vorball/stats").then()
+            .body("paidRevenue", money("0.00")).body("ordersPaid", equalTo(1)).body("freeCards", equalTo(1))
+            .body("cardsToHandOut", equalTo(1)).body("categories[0].remaining", equalTo(999));
+
+        // Cancelling the free order gives the link back.
+        given().header("Authorization", admin()).post("/api/admin/vorball/orders/" + id + "/cancel").then()
+            .statusCode(200);
+        given().get("/api/vorball/gratis/validate?token=" + token).then().body("valid", equalTo(true));
+        order(gratisBody(token, 1, 0)).statusCode(201);
+    }
+
+    @Test
+    void vorballCannotBeMarkedPaidAsCommittee() {
+        String id = order(body("v@example.invalid", 1, 0)).statusCode(201).extract().path("id");
+        given().header("Authorization", admin()).post("/api/admin/vorball/orders/" + id + "/paid?method=committee")
+            .then().statusCode(400).body("code", equalTo("INVALID_PAYMENT_METHOD"));
+    }
+
     @Test
     void paidAndPickedUpTransitions() {
         String id = order(body("abholer@example.invalid", 1, 2)).statusCode(201).extract().path("id");

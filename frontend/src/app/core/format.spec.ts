@@ -1,4 +1,12 @@
-import { adminStats, countTickets, csvCell, filterOrders, ordersCsv, sumAmount } from './format';
+import {
+  adminStats,
+  countTickets,
+  csvCell,
+  filterOrders,
+  isFree,
+  ordersCsv,
+  sumAmount,
+} from './format';
 import { Order } from './models';
 import { seedOrders } from './testing/seed-data';
 
@@ -41,14 +49,28 @@ describe('format (prototype finance logic)', () => {
     const order: Order = {
       ...seedOrders()[0],
       tickets: [
-        { ticketNumber: 'CARS-0001', category: 'seated', printedTicket: false },
-        { ticketNumber: 'CARS-0002', category: 'seated', printedTicket: false },
+        { ticketNumber: '001001', category: 'seated', printedTicket: false },
+        { ticketNumber: '001002', category: 'seated', printedTicket: false },
       ],
     };
-    expect(filterOrders([order], 'cars-0002', 'all').map((o) => o.id)).toEqual(['DEMO-001']);
+    expect(filterOrders([order], '001002', 'all').map((o) => o.id)).toEqual(['DEMO-001']);
     const csv = ordersCsv([order], ['Festsaal']);
-    expect(csv).toContain('"Zahlungsart";"Ticket-Nummern"');
+    expect(csv).toContain('"Zahlungsart";"Tatsächlich bezahlt";"Ticket-Nummern"');
     expect(csv).not.toContain('Check-in');
-    expect(csv).toContain('"CARS-0001 | CARS-0002"');
+    expect(csv).toContain('"001001 | 001002"');
+  });
+
+  it('marks committee orders as free and not paid in the CSV', () => {
+    const order: Order = {
+      ...seedOrders()[0],
+      status: 'paid',
+      paidAt: '2026-12-27T10:00:00+01:00',
+      paymentMethod: 'committee',
+    };
+    expect(isFree(order)).toBe(true);
+    expect(isFree({ ...order, paymentMethod: 'cash' })).toBe(false);
+    const csv = ordersCsv([order], ['Festsaal']);
+    expect(csv).toContain('"Gratis · Komitee"');
+    expect(csv).toContain('"Komitee (gratis)";"0,00 (gratis, nicht bezahlt)"');
   });
 });

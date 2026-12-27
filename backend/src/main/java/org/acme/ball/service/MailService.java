@@ -76,6 +76,20 @@ public class MailService {
         delivery.send(order.email, content);
     }
 
+    /** Vorball gratis link for a Maturant:in. */
+    public void sendVorballInvite(String email, String token) {
+        MailTemplates.Content content = templates.vorballInvite(token);
+        log(MailKind.VORBALL_INVITE, content.subject(), email, null);
+        delivery.send(email, content);
+    }
+
+    /** Confirmation of a free Vorball card, rendered inside the order's transaction and sent after its commit. */
+    public MailTemplates.Content prepareVorballFree(VorballOrder order) {
+        MailTemplates.Content content = templates.vorballFree(order);
+        log(MailKind.VORBALL_FREE, content.subject(), order.email, null);
+        return content;
+    }
+
     private SentMail log(MailKind kind, String subject, String email, TicketOrder order) {
         SentMail mail = new SentMail();
         mail.kind = kind;

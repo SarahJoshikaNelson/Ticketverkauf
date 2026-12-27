@@ -202,6 +202,11 @@ public class OrderService {
             }
         }
 
+        // Printed cards: room in the printed number range (its counter row, locked after the categories).
+        if (req.printed()) {
+            tickets.reservePrintedNumbers(Math.max(standingQty, seatedQty));
+        }
+
         // PRESALE: the invite link, row-locked after the category locks, so two parallel orders with
         // the same link cannot both use it.
         PresaleToken presaleToken = saleMode.lockForOrder(req.presaleToken());

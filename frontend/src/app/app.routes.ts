@@ -59,8 +59,12 @@ export const presale: ResolveFn<boolean> = async (route: ActivatedRouteSnapshot)
   return true;
 };
 
-/** Vorball am Empire: its own stock and prices (independent of the Maturaball inventory). */
-const vorball: ResolveFn<boolean> = () => inject(VorballStore).load();
+/**
+ * Vorball am Empire: its own stock and prices (independent of the Maturaball inventory), plus a
+ * Maturanten gratis link (`#vorball?gratis=<token>`); the page removes it from the address bar.
+ */
+const vorball: ResolveFn<boolean> = (route: ActivatedRouteSnapshot) =>
+  inject(VorballStore).resolve(route.queryParamMap.get('gratis'));
 
 const adminOrders: ResolveFn<boolean> = () => inject(AdminStore).load();
 

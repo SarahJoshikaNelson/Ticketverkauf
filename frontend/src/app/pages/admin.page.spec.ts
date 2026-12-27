@@ -47,6 +47,8 @@ const stats: AdminStats = {
     },
   ],
   printed: { fee: 1.5, tickets: 30, paidTickets: 28, paidRevenue: 42, pendingRevenue: 20.5 },
+  plannedTickets: 1800,
+  committee: { orders: 0, tickets: 0, seats: 0 },
 };
 
 describe('Admin panel', () => {
@@ -140,6 +142,26 @@ describe('Admin panel', () => {
     expect(text(el.querySelector('.revenue-table')!)).not.toContain('Gedruckte');
   });
 
+  it('warns once more admission tickets are sold than planned', () => {
+    const { fixture, el } = render();
+    expect(el.querySelector('.admin-alert.over-plan')).toBeNull(); // 39 of 1800 planned
+
+    admin.finance.set({ ...stats, plannedTickets: 30 });
+    fixture.detectChanges();
+    const warning = el.querySelector('.admin-alert.over-plan')!;
+    expect(text(warning)).toContain('Achtung: 39 Tickets verkauft');
+    expect(text(warning)).toContain('geplant waren höchstens 30');
+    expect(text(warning)).toContain('Absolutes Maximum: 1.104');
+  });
+
+  it('shows committee tickets as free in the paid revenue card', () => {
+    const { fixture, el } = render();
+    expect(el.querySelector('.kpi-committee')).toBeNull();
+    admin.finance.set({ ...stats, committee: { orders: 2, tickets: 3, seats: 0 } });
+    fixture.detectChanges();
+    expect(text(el.querySelector('.kpi-committee')!)).toBe('davon 3 Tickets Komitee (gratis, 0 €)');
+  });
+
   it('a quick action opens the order list filtered to "Ausstehend"', () => {
     const { el, fixture } = render();
     el.querySelector<HTMLButtonElement>('button.admin-alert')!.click();
@@ -218,9 +240,9 @@ describe('Admin panel', () => {
       paidAt: '2026-12-16T10:00:00+01:00',
       paymentMethod: 'cash',
       tickets: [
-        { ticketNumber: 'CARS-0007', category: 'seated', printedTicket: true },
-        { ticketNumber: 'CARS-0008', category: 'seated', printedTicket: true },
-        { ticketNumber: 'CARS-0009', category: 'seated', printedTicket: true },
+        { ticketNumber: '000007', category: 'seated', printedTicket: true },
+        { ticketNumber: '000008', category: 'seated', printedTicket: true },
+        { ticketNumber: '000009', category: 'seated', printedTicket: true },
       ],
     };
     const { el, fixture, tab } = render(orders);
@@ -232,9 +254,7 @@ describe('Admin panel', () => {
       '2 × Sitzplatz',
       'Gedruckt',
     ]);
-    expect(text(cells[1].querySelector('.ticket-numbers')!)).toBe(
-      'Ticket-Nr. CARS-0007 – CARS-0009',
-    );
+    expect(text(cells[1].querySelector('.ticket-numbers')!)).toBe('Ticket-Nr. 000007 – 000009');
     expect(cells[2].firstChild!.textContent!.trim()).toBe('14.12.2026');
     expect([...cells[2].querySelectorAll('small')].map(text)).toEqual([
       '19:05 Uhr',
@@ -258,8 +278,8 @@ describe('Admin panel', () => {
     expect(buttons).toEqual([
       'Alle Bestellungen als CSV',
       'Gedruckte Tickets als PDF herunterladen',
-      'Jetzt neu laden',
     ]);
-    expect(text(el.querySelector('.danger-zone')!)).toContain('keinen');
+    expect(el.querySelector('.danger-zone')).toBeNull();
+    expect(text(el)).not.toContain('Zahlungen abgleichen');
   });
 });

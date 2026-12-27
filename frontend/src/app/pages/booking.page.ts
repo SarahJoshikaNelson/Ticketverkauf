@@ -177,6 +177,13 @@ const PHONE = '(max-width: 650px)';
           }
           <a href="#home" class="text-link">Zur Startseite</a>
         </div>
+        <div class="notice green presale-notice vorball-teaser">
+          <svg ballIcon="spark"></svg>
+          <span
+            ><strong>Vorball am 27.02. im Empire:</strong> Karten gibt's schon jetzt.
+            <a class="text-link" href="#vorball">Zum Vorball</a></span
+          >
+        </div>
       </main>
     } @else {
       <main class="container" id="main">

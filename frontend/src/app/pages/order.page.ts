@@ -1,7 +1,7 @@
 import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { ApiService } from '../core/api.service';
 import { ConfigStore } from '../core/config.store';
-import { dateOnly, money, seatsByTable, tableGroups, typeLabel } from '../core/format';
+import { dateOnly, isFree, money, seatsByTable, tableGroups, typeLabel } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { Order } from '../core/models';
 import { ToastService } from '../core/toast.service';
@@ -30,12 +30,12 @@ export interface OrderResult {
         <div class="booking-layout">
           <section class="panel status-card">
             <div class="success-icon"><svg [ballIcon]="o.status === 'email' ? 'mail' : o.status === 'paid' ? 'ticket' : 'check'"></svg></div>
-            <span ballStatusBadge [status]="o.status"></span>
+            <span ballStatusBadge [status]="o.status" [method]="o.paymentMethod"></span>
             <h1 style="margin-top:17px">{{ headline() }}</h1>
             <p class="small muted">
               @switch (o.status) {
                 @case ('email') {Wir haben dir eine E-Mail an <strong>{{ o.email }}</strong> geschickt. Klicke darin auf „Ja, Reservierung verbindlich bestätigen“ – danach bekommst du deine Rechnung.@if (o.seatedQty > 0) { Deine Sitzplätze bleiben bis dahin kurz für dich reserviert.}}
-                @case ('paid') {Deine Zahlung ist eingegangen. Deine Eintrittskarten haben wir an <strong>{{ o.email }}</strong> geschickt – du findest sie auch hier.}
+                @case ('paid') {@if (isFree(o)) {Dein Komitee-Ticket ist gratis – du musst nichts bezahlen.} @else {Deine Zahlung ist eingegangen.} Deine Eintrittskarten haben wir an <strong>{{ o.email }}</strong> geschickt – du findest sie auch hier.}
                 @case ('cancelled') {Diese Reservierung ist storniert. Ihre Plätze wurden wieder freigegeben.}
                 @default {Deine Rechnung mit den Überweisungsdaten haben wir an <strong>{{ o.email }}</strong> geschickt. Sobald deine Zahlung eingegangen ist, bekommst du deine Eintrittskarten.}
               }
@@ -97,7 +97,7 @@ export interface OrderResult {
               </div>
             }
             </div>
-            <div class="summary-total"><span>Gesamt</span><strong>{{ money(o.amount) }}</strong></div>
+            <div class="summary-total"><span>Gesamt</span><strong>{{ isFree(o) ? 'Gratis' : money(o.amount) }}</strong></div>
             <p>Bestellnummer {{ o.id }} · Bitte bei Fragen angeben.</p>
           </aside>
         </div>
@@ -129,6 +129,7 @@ export class OrderPage {
           : 'Reservierung bestätigt.';
   });
   readonly money = money;
+  readonly isFree = isFree;
   readonly typeLabel = typeLabel;
   readonly seatsByTable = seatsByTable;
   readonly tableGroups = tableGroups;

@@ -16,7 +16,7 @@ import jakarta.persistence.UniqueConstraint;
 
 /**
  * One admission ticket, issued when its order is paid. It has two identities: the readable,
- * consecutive {@code ticketNumber} ({@code CARS-0001}…) printed on the ticket and the printed ball
+ * consecutive {@code ticketNumber} ({@code 000001}…, see TicketService) printed on the ticket and the printed ball
  * card, and the random {@code qrToken} (UUID), which is the only thing the QR code contains, so a
  * valid code cannot be guessed from a ticket number.
  */

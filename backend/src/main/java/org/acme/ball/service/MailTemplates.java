@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.PaymentDto;
+import org.acme.ball.entity.PaymentMethod;
 import org.acme.ball.entity.Ticket;
 import org.acme.ball.entity.SeatLine;
 import org.acme.ball.entity.TicketOrder;
@@ -188,14 +189,23 @@ public class MailTemplates {
         List<Ticket> list = tickets.issued(order);
         List<InlineImage> images = new ArrayList<>();
         int n = list.size();
+        // Committee tickets are free: no "payment received" wording.
+        boolean committee = order.paymentMethod == PaymentMethod.COMMITTEE;
+        String here = "Hier " + (n == 1 ? "ist dein Ticket" : "sind deine " + n + " Tickets");
+        String received = committee
+            ? "Als Teil des Ballkomitees bekommst du " + (n == 1 ? "dein Ticket" : "deine Tickets") + " gratis – danke "
+                + "für deinen Einsatz! "
+            : null;
 
         StringBuilder intro = new StringBuilder()
             .append(badge())
             .append(AUTO_TABLE).append(" style=\"margin:24px 0 0\"><tr><td>")
-            .append(pill("Bezahlt", "#ECF8EF", "#1E6B34", "#CDEBD5")).append("</td></tr></table>")
+            .append(committee ? pill("Komitee", "#ECF8EF", "#1E6B34", "#CDEBD5")
+                : pill("Bezahlt", "#ECF8EF", "#1E6B34", "#CDEBD5")).append("</td></tr></table>")
             .append(h1("Du bist dabei, " + esc(order.name) + "."))
-            .append(p("Deine Zahlung über <b style=\"color:" + INK + ";" + NUM + "\">" + money(order.amount)
-                + "</b> ist eingegangen – danke! Hier " + (n == 1 ? "ist dein Ticket" : "sind deine " + n + " Tickets")
+            .append(p((committee ? esc(received) + here
+                : "Deine Zahlung über <b style=\"color:" + INK + ";" + NUM + "\">" + money(order.amount)
+                    + "</b> ist eingegangen – danke! " + here)
                 + ". Zeig beim Einlass einfach den QR-Code vor, am Handy oder ausgedruckt."))
             .append(muted("Bestellung " + esc(order.code) + " · " + esc(ticketSummary(order)), "0"));
         if (order.printed) {
@@ -208,7 +218,8 @@ public class MailTemplates {
         cards.add(card(intro.toString()));
 
         StringBuilder text = new StringBuilder("Du bist dabei, " + order.name + ".\n\n"
-            + "Deine Zahlung über " + money(order.amount) + " ist eingegangen – danke! Zeig beim Einlass\n"
+            + (committee ? received + "\n" : "Deine Zahlung über " + money(order.amount) + " ist eingegangen – danke! ")
+            + "Zeig beim Einlass\n"
             + "einfach den QR-Code vor (die QR-Codes findest du in der HTML-Ansicht dieser E-Mail).\n\n")
             .append(kvText("Bestellnummer", order.code))
             .append(kvText("Tickets", ticketSummary(order)));
@@ -244,8 +255,8 @@ public class MailTemplates {
 
         return new Content(TICKETS_SUBJECT,
             layout("Deine Ball-Tickets",
-                "Zahlung eingegangen – hier " + (n == 1 ? "ist dein Ticket" : "sind deine " + n + " Tickets")
-                    + " mit QR-Code.", cards),
+                (committee ? "Komitee-Ticket – hier " : "Zahlung eingegangen – hier ")
+                    + (n == 1 ? "ist dein Ticket" : "sind deine " + n + " Tickets") + " mit QR-Code.", cards),
             text.toString(), images);
     }
 
@@ -411,6 +422,71 @@ public class MailTemplates {
             + textFooter();
         return new Content(VORBALL_PAID_SUBJECT + " (" + o.referenceCode + ")",
             layout("Zahlung erhalten", "Deine Vorball-Karten sind abholbereit an der HTL Leonding.", List.of(html)),
+            text, List.of());
+    }
+
+    // ---- Vorball gratis link (Maturantinnen und Maturanten) ------------------------------------------
+
+    public static final String VORBALL_INVITE_SUBJECT = "Deine Gratis-Karte für den Vorball im Empire";
+    public static final String VORBALL_FREE_SUBJECT = "Gratis-Karte reserviert – abholbereit an der HTL (Vorball)";
+
+    public String vorballInviteLink(String token) {
+        return link("vorball?gratis=" + enc(token));
+    }
+
+    /** The one-time gratis link: exactly one free Vorball-Ticket. */
+    public Content vorballInvite(String token) {
+        String link = vorballInviteLink(token);
+        String event = "Vorball am " + vorballDay() + " im " + config.vorball().venue();
+        String html = card(vorballBadge()
+            + h1("Deine Gratis-Karte wartet.")
+            + p("Als Maturantin oder Maturant bekommst du für den <b style=\"color:" + INK + "\">" + esc(event)
+                + "</b> eine Karte gratis. Hol sie dir mit deinem persönlichen Link:")
+            + button(link, "Gratis-Karte sichern")
+            + muted("Der Link ist persönlich und gilt für <b>genau 1</b> " + VorballService.EVENT_NAME
+                + ". Bitte nicht weitergeben.", "0 0 6px")
+            + vorballPickupBox()
+            + muted("Button funktioniert nicht? <a href=\"" + esc(link) + "\" style=\"color:" + MUTED
+                + ";word-break:break-all\">" + esc(link) + "</a>", "20px 0 0"));
+        String text = "Deine Gratis-Karte wartet.\n\n"
+            + "Als Maturantin oder Maturant bekommst du für den " + event + "\n"
+            + "eine Karte gratis. Hol sie dir mit deinem persönlichen Link:\n\n"
+            + link + "\n\n"
+            + "Der Link ist persönlich und gilt für genau 1 " + VorballService.EVENT_NAME + ". Bitte nicht weitergeben.\n\n"
+            + VORBALL_PICKUP_NOTE + "\n"
+            + textFooter();
+        return new Content(VORBALL_INVITE_SUBJECT,
+            layout("Gratis-Karte Vorball", "1 Gratis-Karte für den " + event + " – nur mit deinem Link.", List.of(html)),
+            text, List.of());
+    }
+
+    /** The free order's confirmation: nothing to pay, the card is ready for pickup at HTL. */
+    public Content vorballFree(VorballOrder o) {
+        String event = "Vorball am " + vorballDay() + " im " + config.vorball().venue();
+        String html = card(vorballBadge()
+            + h1("Deine Gratis-Karte ist reserviert.")
+            + p("Hallo " + esc(o.firstName) + ", deine Gratis-Karte für den <b style=\"color:" + INK + "\">"
+                + esc(event) + "</b> ist reserviert. Du musst nichts bezahlen – sie liegt <b style=\"color:" + INK
+                + "\">abholbereit an der HTL Leonding</b>. Achtung: Das ist der Vorball – nicht der Maturaball.")
+            + muted("Reservierung " + esc(o.referenceCode), "0 0 6px")
+            + label("Abzuholen")
+            + vorballPositions(o)
+            + vorballPickupBox()
+            + muted("Bitte nenne bei der Abholung deinen Namen und die Reservierungsnummer " + esc(o.referenceCode)
+                + ".", "20px 0 0"));
+        String text = "Deine Gratis-Karte ist reserviert.\n\n"
+            + "Hallo " + o.firstName + ", deine Gratis-Karte für den " + event + " ist reserviert.\n"
+            + "Du musst nichts bezahlen – sie liegt abholbereit an der HTL Leonding.\n"
+            + "Achtung: Das ist der VORBALL – nicht der Maturaball.\n\n"
+            + "Reservierung: " + o.referenceCode + "\n\n"
+            + section("Abzuholen")
+            + vorballPositionsText(o)
+            + "\n" + VORBALL_PICKUP_NOTE + "\n"
+            + "Bitte nenne bei der Abholung deinen Namen und die Reservierungsnummer.\n"
+            + textFooter();
+        return new Content(VORBALL_FREE_SUBJECT + " (" + o.referenceCode + ")",
+            layout("Gratis-Karte reserviert", "Nichts zu bezahlen – deine Vorball-Karte ist abholbereit an der HTL.",
+                List.of(html)),
             text, List.of());
     }
 

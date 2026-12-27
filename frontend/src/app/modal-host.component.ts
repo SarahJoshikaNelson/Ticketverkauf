@@ -13,7 +13,14 @@ import { Router } from '@angular/router';
 import { AdminStore } from './core/admin.store';
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from './core/api.service';
 import { BookingStore } from './core/booking.store';
-import { dateTime, money, paymentMethodText, ticketSummary, typeLabel } from './core/format';
+import {
+  dateTime,
+  isFree,
+  money,
+  paymentMethodText,
+  ticketSummary,
+  typeLabel,
+} from './core/format';
 import { InventoryStore } from './core/inventory.store';
 import { ModalService } from './core/modal.service';
 import { PaymentMethod } from './core/models';
@@ -246,7 +253,7 @@ const RESEND_COOLDOWN_SECONDS = 60;
               @if (adminOrder(); as o) {
                 <span class="eyebrow">Finanzteam · Bestellung</span>
                 <h2 id="modal-title">{{ o.id }}</h2>
-                <span ballStatusBadge [status]="o.status"></span>
+                <span ballStatusBadge [status]="o.status" [method]="o.paymentMethod"></span>
                 <dl class="review-list">
                   <dt>Name / E-Mail</dt>
                   <dd>{{ o.name }}<br />{{ o.email }}</dd>
@@ -262,15 +269,20 @@ const RESEND_COOLDOWN_SECONDS = 60;
                   </dd>
                   <dt>Gesamtbetrag</dt>
                   <dd>
-                    <strong>{{ money(o.amount) }}</strong>
-                    @if (o.printed) {
-                      · inkl. gedruckter Ballkarten
+                    @if (isFree(o)) {
+                      <strong>{{ money(0) }} – gratis, nicht bezahlt</strong> (Komitee-Ticket ·
+                      regulär {{ money(o.amount) }})
+                    } @else {
+                      <strong>{{ money(o.amount) }}</strong>
+                      @if (o.printed) {
+                        · inkl. gedruckter Ballkarten
+                      }
                     }
                   </dd>
                   <dt>Bestellt</dt>
                   <dd>{{ dateTime(o.created) }}</dd>
                   @if (o.paidAt) {
-                    <dt>Bezahlt</dt>
+                    <dt>{{ isFree(o) ? 'Freigegeben (gratis)' : 'Bezahlt' }}</dt>
                     <dd>
                       {{ dateTime(o.paidAt) }}
                       @if (o.paymentMethod) {
@@ -375,6 +387,18 @@ const RESEND_COOLDOWN_SECONDS = 60;
                 >
                   Bar bezahlt
                 </button>
+                <button
+                  class="button light full"
+                  style="margin-top:10px"
+                  (click)="markPaid(o.id, 'committee')"
+                  [disabled]="admin.busy()"
+                >
+                  Komitee (gratis)
+                </button>
+                <p class="small muted">
+                  Komitee: Es wird nichts bezahlt, die Tickets kommen trotzdem per E-Mail. Zählt mit
+                  0 € in den Einnahmen.
+                </p>
               }
             }
             @case ('cancel-confirm') {
@@ -437,6 +461,7 @@ export class ModalHostComponent {
   readonly ticketSummary = ticketSummary;
   readonly dateTime = dateTime;
   readonly paymentMethodText = paymentMethodText;
+  readonly isFree = isFree;
 
   // Typed views of the current dialog's payload.
   readonly legalTab = computed(() => {
