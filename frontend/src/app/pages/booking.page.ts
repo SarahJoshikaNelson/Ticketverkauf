@@ -87,15 +87,44 @@ const PHONE = '(max-width: 650px)';
         border-inline: 0;
         border-radius: 0;
       }
-      /* Hall pills in one row that scrolls sideways. */
       .hall-tabs {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        scrollbar-width: none;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin: 16px 0 12px;
       }
       .hall-tabs .pill {
-        flex: 0 0 auto;
-        white-space: nowrap;
+        padding: 8px 4px;
+        border-radius: 14px;
+        font-size: 0.8125rem;
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+      }
+      .hall-tabs .pill:last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+      }
+      .hall-remaining {
+        font-size: 0.75rem;
+      }
+      @media (max-width: 359px) {
+        .hall-tabs {
+          grid-template-columns: 1fr;
+        }
+        .hall-tabs .pill {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 6px;
+          padding-inline: 12px;
+        }
+        .hall-remaining {
+          white-space: nowrap;
+        }
+      }
+      .hall-availability {
+        font-size: 0.8125rem;
+        line-height: 1.5;
+        margin-bottom: 12px;
       }
       /* Selection and "Weiter" always in reach while choosing. */
       .mobile-bar {
