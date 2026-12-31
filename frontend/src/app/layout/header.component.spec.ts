@@ -7,10 +7,11 @@ import {
   UrlTree,
   provideRouter,
 } from '@angular/router';
-import { adminGuard } from '../app.routes';
+import { adminGuard, scannerGuard } from '../app.routes';
 import { AuthService } from '../core/auth.service';
 import { ModalService } from '../core/modal.service';
 import { SessionService } from '../core/session.service';
+import { ToastService } from '../core/toast.service';
 import { Me } from '../core/models';
 import { HeaderComponent } from './header.component';
 
@@ -106,6 +107,52 @@ describe('Navbar login state and Admin-Panel visibility', () => {
 
     signIn({ email: 'j.heissinger@students.htl-leonding.ac.at', isAdmin: true });
     expect(run()).toBe(true);
+  });
+
+  const scannerLinks = (el: HTMLElement) =>
+    ['.desktop-nav', '.mobile-menu'].map((nav) => !!el.querySelector(`${nav} a[href="#scanner"]`));
+
+  it('has no Scanner link logged out, for guests or for normal users', () => {
+    expect(render().querySelector('a[href="#scanner"]')).toBeNull();
+    auth.continueAsGuest('Oma Huber', 'oma@example.invalid');
+    expect(render().querySelector('a[href="#scanner"]')).toBeNull();
+    signIn({ email: 'if220001@students.htl-leonding.ac.at', isScanner: false });
+    expect(render().querySelector('a[href="#scanner"]')).toBeNull();
+  });
+
+  it('shows the Scanner link to door staff in both navs, without the Admin-Panel', () => {
+    signIn({ email: 'einlass@students.htl-leonding.ac.at', isScanner: true });
+    const el = render();
+    expect(scannerLinks(el)).toEqual([true, true]);
+    expect(el.querySelector('a[href="#admin"]')).toBeNull();
+  });
+
+  it('shows admins both the Admin-Panel and the Scanner link', () => {
+    signIn({ email: 'j.heissinger@students.htl-leonding.ac.at', isAdmin: true, isScanner: true });
+    const el = render();
+    expect(scannerLinks(el)).toEqual([true, true]);
+    expect(el.querySelector('a[href="#admin"]')).not.toBeNull();
+  });
+
+  it('guards #scanner: only door staff get in, the others go back to the start page', () => {
+    const run = () =>
+      TestBed.runInInjectionContext(() =>
+        scannerGuard({} as ActivatedRouteSnapshot, {} as RouterStateSnapshot),
+      ) as boolean | UrlTree;
+    const toast = vi.spyOn(TestBed.inject(ToastService), 'show');
+
+    expect(String(run())).toBe('/home');
+    expect(toast).toHaveBeenLastCalledWith('Der Scanner ist nur für angemeldete Einlass-Helfer.');
+
+    signIn({ email: 'if220001@students.htl-leonding.ac.at' });
+    expect(String(run())).toBe('/home');
+    expect(toast).toHaveBeenLastCalledWith(
+      'Der Scanner ist nur für das Einlass-Team freigeschaltet.',
+    );
+
+    signIn({ email: 'einlass@students.htl-leonding.ac.at', isScanner: true });
+    expect(run()).toBe(true);
+    expect(toast).toHaveBeenCalledTimes(2);
   });
 
   it('a guest (name + e-mail) shows the name (to Meine Tickets) and Logout, never the Admin-Panel', () => {

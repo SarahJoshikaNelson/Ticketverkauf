@@ -1,6 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  TestRequest,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
 import { ApiService } from './api.service';
 import { AuthService, authInterceptor } from './auth.service';
 import { ConfigStore } from './config.store';
@@ -108,6 +112,24 @@ describe('AuthService (Keycloak, Authorization Code + PKCE)', () => {
     expect(auth.loggedIn()).toBe(false);
   });
 
+  it('isScanner needs an HTL login and me.isScanner', () => {
+    const me = { authenticated: true, isAdmin: false, canBuyStudentTicket: false };
+    auth.me.set({ ...me, isScanner: true });
+    expect(auth.isScanner()).toBe(false);
+    (auth as unknown as { tokens: { set(v: unknown): void } }).tokens.set({
+      access: 'AT',
+      expiresAt: Date.now() + 300_000,
+    });
+    expect(auth.isScanner()).toBe(true);
+    auth.me.set(me);
+    expect(auth.isScanner()).toBe(false);
+  });
+
+  it('isScanner is false for guests', () => {
+    auth.continueAsGuest('Oma Huber', 'oma@example.invalid');
+    expect(auth.isScanner()).toBe(false);
+  });
+
   it('sends the token to our API only, and a 401 ends the local session', async () => {
     (auth as unknown as { tokens: { set(v: unknown): void } }).tokens.set({
       access: 'AT',
@@ -172,5 +194,135 @@ describe('AuthService (Keycloak, Authorization Code + PKCE)', () => {
       email: 'oma@example.invalid',
     });
     expect(auth.guestSession).toBe('sess-9');
+  });
+
+  describe('token renewal', () => {
+    const TOKEN_URL = `${ISSUER}/protocol/openid-connect/token`;
+    const NEW_TOKENS = { access_token: 'AT2', refresh_token: 'RT2', expires_in: 300 };
+    const ME = { authenticated: true, isAdmin: false, canBuyStudentTicket: false };
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => {
+      auth.expire(); // stops the refresh timer
+      vi.useRealTimers();
+    });
+
+    function setTokens(lifetimeMs: number) {
+      (auth as unknown as { tokens: { set(v: unknown): void } }).tokens.set({
+        access: 'AT',
+        refresh: 'RT',
+        expiresAt: Date.now() + lifetimeMs,
+      });
+    }
+
+    /** Resumes a stored session whose access token is still valid for `lifetimeMs`. */
+    async function start(lifetimeMs: number) {
+      setTokens(lifetimeMs);
+      const init = auth.init();
+      http.expectOne((r) => r.url.endsWith('/me')).flush(ME);
+      await init;
+    }
+
+    it.each([
+      ['no connection', (r: TestRequest) => r.error(new ProgressEvent('error'))],
+      ['503', (r: TestRequest) => r.flush(null, { status: 503, statusText: 'Unavailable' })],
+    ])('%s keeps the session and tries again a few seconds later', async (_, fail) => {
+      await start(60_000);
+      await vi.advanceTimersByTimeAsync(30_000);
+      fail(http.expectOne(TOKEN_URL));
+      await vi.advanceTimersByTimeAsync(4_900);
+      http.expectNone(TOKEN_URL);
+      expect(auth.accessToken).toBe('AT');
+
+      await vi.advanceTimersByTimeAsync(100);
+      http.expectOne(TOKEN_URL).flush(NEW_TOKENS);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(auth.accessToken).toBe('AT2');
+      expect(auth.me()?.authenticated).toBe(true);
+    });
+
+    it('a renewal without an answer is given up and tried again', async () => {
+      await start(60_000);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const hanging = http.expectOne(TOKEN_URL);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(hanging.cancelled).toBe(true);
+      expect(auth.accessToken).toBe('AT');
+      await vi.advanceTimersByTimeAsync(5_000);
+      http.expectOne(TOKEN_URL).flush(NEW_TOKENS);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(auth.accessToken).toBe('AT2');
+    });
+
+    it('invalid_grant ends the session and stops trying', async () => {
+      await start(60_000);
+      await vi.advanceTimersByTimeAsync(30_000);
+      http
+        .expectOne(TOKEN_URL)
+        .flush({ error: 'invalid_grant' }, { status: 400, statusText: 'Bad Request' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      http.expectNone(TOKEN_URL);
+      expect(auth.loggedIn()).toBe(false);
+      expect(auth.me()).toBeNull();
+    });
+
+    it('app start offline with an expired token keeps it and signs in once Keycloak answers', async () => {
+      setTokens(-1_000);
+      const init = auth.init();
+      http.expectOne(TOKEN_URL).error(new ProgressEvent('error'));
+      await init;
+      // GET me with the expired token would answer "guest" and end the session.
+      http.expectNone((r) => r.url.endsWith('/me'));
+      expect(auth.accessToken).toBe('AT');
+      expect(auth.me()).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      http.expectOne(TOKEN_URL).flush(NEW_TOKENS);
+      await vi.advanceTimersByTimeAsync(0);
+      const me = http.expectOne((r) => r.url.endsWith('/me'));
+      expect(me.request.headers.get('Authorization')).toBe('Bearer AT2');
+      me.flush(ME);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(auth.me()?.authenticated).toBe(true);
+    });
+
+    it('two callers share one refresh request', async () => {
+      setTokens(5_000);
+      const both = Promise.all([auth.ensureFreshToken(), auth.ensureFreshToken()]);
+      const req = http.expectOne(TOKEN_URL);
+      expect(new URLSearchParams(req.request.body).get('refresh_token')).toBe('RT');
+      req.flush(NEW_TOKENS);
+      expect(await both).toEqual([true, true]);
+      expect(auth.accessToken).toBe('AT2');
+    });
+
+    it('a token that is valid long enough is not renewed', async () => {
+      setTokens(60_000);
+      expect(await auth.ensureFreshToken()).toBe(true);
+      http.expectNone(TOKEN_URL);
+    });
+
+    it('a late rejection does not sign out a guest who continued after the session ended', async () => {
+      setTokens(-1_000);
+      const fresh = auth.ensureFreshToken();
+      auth.expire();
+      auth.continueAsGuest('Oma Huber', 'oma@example.invalid');
+      http
+        .expectOne(TOKEN_URL)
+        .flush({ error: 'invalid_grant' }, { status: 400, statusText: 'Bad Request' });
+      await fresh;
+      expect(auth.loggedIn()).toBe(true);
+      expect(auth.me()).toMatchObject({ accountType: 'guest', email: 'oma@example.invalid' });
+    });
+
+    it('an answer after the session ended does not bring it back', async () => {
+      setTokens(-1_000);
+      const fresh = auth.ensureFreshToken();
+      auth.expire();
+      http.expectOne(TOKEN_URL).flush(NEW_TOKENS);
+      await fresh;
+      expect(auth.loggedIn()).toBe(false);
+      expect(sessionStorage.getItem('ball-oidc-tokens')).toBeNull();
+    });
   });
 });

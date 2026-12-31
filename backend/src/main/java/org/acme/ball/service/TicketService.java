@@ -1,6 +1,9 @@
 package org.acme.ball.service;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.transaction.Transactional;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -8,7 +11,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.acme.ball.dto.CheckInDto;
 import org.acme.ball.dto.TicketDto;
+import org.acme.ball.entity.CheckInResult;
+import org.acme.ball.entity.OrderStatus;
 import org.acme.ball.entity.Seat;
 import org.acme.ball.entity.Ticket;
 import org.acme.ball.entity.TicketCounter;
@@ -18,7 +24,7 @@ import org.acme.ball.repository.TicketRepository;
 
 /**
  * Admission tickets: issued once per paid order (one per person, consecutive numbers
- * {@code CARS-0001}…, a random QR token each).
+ * {@code CARS-0001}…, a random QR token each) and checked in once at the entrance.
  */
 @ApplicationScoped
 public class TicketService {
@@ -64,6 +70,32 @@ public class TicketService {
             issued.add(t);
         }
         return issued;
+    }
+
+    /**
+     * Scan at the entrance. The ticket row lock is held until the commit, so of several parallel scans
+     * exactly one is {@code VALID}. The order is loaded after the lock, so its status is current.
+     */
+    @Transactional
+    public CheckInDto checkIn(String token, Instant now) {
+        // A QR token is a UUID, so anything longer (a foreign QR code) needs no query.
+        Ticket ticket = token == null || token.isBlank() || token.length() > 36
+            ? null : repo.findByTokenForUpdate(token).orElse(null);
+        if (ticket == null) {
+            return new CheckInDto(CheckInResult.UNKNOWN, null, null, null, null, null);
+        }
+        CheckInResult result;
+        if (ticket.order.status == OrderStatus.CANCELLED) {
+            result = CheckInResult.CANCELLED;
+        } else if (ticket.checkedInAt != null) {
+            result = CheckInResult.ALREADY_USED;
+        } else {
+            // Microseconds as stored, so later scans report exactly the same time.
+            ticket.checkedInAt = now.truncatedTo(ChronoUnit.MICROS);
+            result = CheckInResult.VALID;
+        }
+        return new CheckInDto(result, ticket.ticketNumber, ticket.category,
+            ticket.seat == null ? null : label(ticket.seat), ticket.order.name, ticket.checkedInAt);
     }
 
     /** The order's issued tickets (empty until it is paid). */

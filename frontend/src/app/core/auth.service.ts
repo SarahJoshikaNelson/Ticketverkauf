@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { catchError, firstValueFrom, throwError } from 'rxjs';
+import { Observable, catchError, firstValueFrom, throwError, timeout } from 'rxjs';
 import { API_BASE_URL, ApiService } from './api.service';
 import { ConfigStore } from './config.store';
 import { Me } from './models';
@@ -16,6 +16,10 @@ interface GuestProfile {
   email: string;
 }
 const PKCE_KEY = 'ball-oidc-pkce';
+/** An access token this close to its end is renewed before it is relied on. */
+const TOKEN_MARGIN_MS = 10_000;
+/** A renewal without an answer is given up, so that the next attempt can start. */
+const REFRESH_TIMEOUT_MS = 10_000;
 
 interface Tokens {
   access: string;
@@ -61,8 +65,10 @@ function randomString(bytes: number): string {
 /**
  * Login with the HTL Leonding Keycloak: Authorization Code flow with PKCE (S256) for the public
  * client from `GET config`. Tokens live in sessionStorage (per tab); the access token is renewed
- * with the refresh token shortly before it expires. `me` (from `GET me`) says whether the user is
- * an admin and still has the 23 € student ticket. The backend checks every token itself.
+ * with the refresh token shortly before it expires. Only a renewal that Keycloak rejects ends the
+ * session; without an answer the tokens stay and the renewal is tried again. `me` (from `GET me`)
+ * says whether the user is an admin and still has the 23 € student ticket. The backend checks every
+ * token itself.
  */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -71,6 +77,8 @@ export class AuthService {
   private readonly config = inject(ConfigStore);
   private readonly tokens = signal<Tokens | null>(read<Tokens>(TOKENS_KEY));
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The renewal under way; shared, because Keycloak may accept a refresh token only once. */
+  private refreshing: Promise<void> | undefined;
 
   private readonly guestToken = signal<string | null>(this.readGuestToken());
   private readonly guestProfile = signal<GuestProfile | null>(this.readProfile());
@@ -92,6 +100,16 @@ export class AuthService {
       me?.authenticated === true &&
       me.accountType !== 'guest' &&
       me.isAdmin === true
+    );
+  });
+  /** Door staff: like `isAdmin`, but for the ticket scanner at the entrance. */
+  readonly isScanner = computed(() => {
+    const me = this.me();
+    return (
+      this.htlLoggedIn() &&
+      me?.authenticated === true &&
+      me.accountType !== 'guest' &&
+      me.isScanner === true
     );
   });
   readonly studentDiscountAvailable = computed(
@@ -224,7 +242,7 @@ export class AuthService {
     const params = new URLSearchParams(location.search);
     if (params.has('code') || params.has('error')) {
       await this.completeLogin(params);
-    } else if (this.tokens() && this.tokens()!.expiresAt <= Date.now() + 10_000) {
+    } else if (this.tokenStale()) {
       await this.refresh();
     }
     if (this.tokens()) {
@@ -296,6 +314,8 @@ export class AuthService {
   }
 
   async loadMe(): Promise<void> {
+    // The answer to an expired token would be "guest"; the next renewal loads `me` instead.
+    if (this.tokenStale()) return;
     try {
       const me = await this.api.me();
       // The backend treats a stale or rejected token as "not logged in": drop it.
@@ -323,34 +343,66 @@ export class AuthService {
       this.dropGuestSession();
       this.remove(PROFILE_KEY);
       this.guestProfile.set(null);
-      await this.requestTokens({
-        grant_type: 'authorization_code',
-        code: params.get('code')!,
-        redirect_uri: this.redirectUri,
-        code_verifier: pending.verifier,
-      });
+      this.storeTokens(
+        await firstValueFrom(
+          this.requestTokens({
+            grant_type: 'authorization_code',
+            code: params.get('code')!,
+            redirect_uri: this.redirectUri,
+            code_verifier: pending.verifier,
+          }),
+        ),
+      );
     } catch {
       this.clear();
     }
   }
 
-  private async refresh(): Promise<void> {
+  /**
+   * Renews an access token that has expired, e.g. while the phone was locked. `false`: that was not
+   * possible right now; a request with the old token would end the session.
+   */
+  async ensureFreshToken(): Promise<boolean> {
+    if (this.tokenStale()) await this.refresh();
+    return !this.tokenStale();
+  }
+
+  private tokenStale(): boolean {
+    const t = this.tokens();
+    return t !== null && t.expiresAt <= Date.now() + TOKEN_MARGIN_MS;
+  }
+
+  private refresh(): Promise<void> {
+    return (this.refreshing ??= this.renewTokens().finally(() => (this.refreshing = undefined)));
+  }
+
+  private async renewTokens(): Promise<void> {
     const refresh = this.tokens()?.refresh;
     if (!refresh) return this.clear();
     try {
-      await this.requestTokens({ grant_type: 'refresh_token', refresh_token: refresh });
-    } catch {
-      this.clear();
+      const res = await firstValueFrom(
+        this.requestTokens({ grant_type: 'refresh_token', refresh_token: refresh }).pipe(
+          timeout(REFRESH_TIMEOUT_MS),
+        ),
+      );
+      // Not after a logout in the meantime.
+      if (this.tokens()?.refresh === refresh) this.storeTokens(res);
+    } catch (err) {
+      const rejected = err instanceof HttpErrorResponse && err.status >= 400 && err.status < 500;
+      // Not if that session is already over: someone may have continued as a guest since.
+      if (rejected && this.tokens()?.refresh === refresh) this.clear();
     }
+    this.scheduleRefresh();
   }
 
-  private async requestTokens(form: Record<string, string>): Promise<void> {
+  private requestTokens(form: Record<string, string>): Observable<TokenResponse> {
     const body = new URLSearchParams({ client_id: this.config.clientId(), ...form }).toString();
-    const res = await firstValueFrom(
-      this.http.post<TokenResponse>(this.endpoint('token'), body, {
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      }),
-    );
+    return this.http.post<TokenResponse>(this.endpoint('token'), body, {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    });
+  }
+
+  private storeTokens(res: TokenResponse): void {
     const tokens: Tokens = {
       access: res.access_token,
       refresh: res.refresh_token ?? this.tokens()?.refresh,
@@ -361,7 +413,7 @@ export class AuthService {
     this.tokens.set(tokens);
   }
 
-  /** Renews the access token 30 s before it expires, as long as the tab is open. */
+  /** Renews the access token 30 s before it expires (at most every 5 s), while the tab is open. */
   private scheduleRefresh(): void {
     clearTimeout(this.refreshTimer);
     const t = this.tokens();
@@ -369,7 +421,8 @@ export class AuthService {
     this.refreshTimer = setTimeout(
       async () => {
         await this.refresh();
-        if (this.tokens()) this.scheduleRefresh();
+        // The app was started without a connection: who is signed in is still unknown.
+        if (this.tokens() && !this.me()) await this.loadMe();
       },
       Math.max(5_000, t.expiresAt - Date.now() - 30_000),
     );
