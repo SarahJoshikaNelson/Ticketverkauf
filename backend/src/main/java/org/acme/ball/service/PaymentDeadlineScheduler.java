@@ -9,13 +9,16 @@ import java.time.Instant;
 public class PaymentDeadlineScheduler {
 
     private final OrderService orders;
+    private final VorballService vorball;
 
-    public PaymentDeadlineScheduler(OrderService orders) {
+    public PaymentDeadlineScheduler(OrderService orders, VorballService vorball) {
         this.orders = orders;
+        this.vorball = vorball;
     }
 
     @Scheduled(every = "10m", delayed = "30s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void cancelOverdueReservations() {
         orders.cancelOverdue(Instant.now());
+        vorball.cancelOverdue(Instant.now());
     }
 }

@@ -118,7 +118,7 @@ public class SeatService {
      *     seats and how many are still free there
      */
     public List<Seat> allocate(List<TableSeatsDto> tables, String clientToken, Instant now) {
-        if (tables == null || tables.isEmpty() || seatCount(tables) > config.maxPerOrder()) {
+        if (tables == null || tables.isEmpty() || seatCount(tables) > config.maxSeatsPerOrder()) {
             throw invalidSeats();
         }
         Set<String> seen = new HashSet<>();

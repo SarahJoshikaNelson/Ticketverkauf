@@ -4,6 +4,7 @@ import io.quarkus.logging.Log;
 import jakarta.persistence.LockTimeoutException;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.persistence.PessimisticLockException;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.acme.ball.dto.ErrorDto;
 import org.acme.ball.service.ApiException;
@@ -14,7 +15,9 @@ public class ApiExceptionMapper {
 
     @ServerExceptionMapper
     public Response map(ApiException e) {
-        Response.ResponseBuilder response = Response.status(e.status).entity(new ErrorDto(e.code, e.getMessage(), e.tables));
+        // Always JSON, also on endpoints that otherwise answer a PNG or PDF.
+        Response.ResponseBuilder response = Response.status(e.status).type(MediaType.APPLICATION_JSON)
+            .entity(new ErrorDto(e.code, e.getMessage(), e.tables));
         if (e.retryAfterSeconds != null) {
             response.header("Retry-After", e.retryAfterSeconds);
         }

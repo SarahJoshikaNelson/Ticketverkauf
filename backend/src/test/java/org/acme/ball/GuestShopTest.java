@@ -44,7 +44,7 @@ class GuestShopTest {
     private static void guestShopWorks(RequestSpecification spec) {
         given(spec).get("/api/config").then().statusCode(200).body("presaleStatus", equalTo("ACTIVE"));
         given(spec).get("/api/inventory").then().statusCode(200)
-            .body("prices.standing", euros(25)).body("prices.standingStudent", euros(23));
+            .body("prices.standing", euros(28)).body("prices.standingStudent", euros(26));
         given(spec).get("/api/me").then().statusCode(200)
             .body("authenticated", equalTo(false)).body("canBuyStudentTicket", equalTo(false))
             .body("isAdmin", equalTo(false));
@@ -52,7 +52,7 @@ class GuestShopTest {
         // Standard tickets: 2 × 25 €
         given(spec).contentType(ContentType.JSON).body(guestOrder("standing", 2, List.of()))
             .post("/api/orders").then().statusCode(201)
-            .body("amount", euros(50)).body("studentTickets", equalTo(0)).body("mode", equalTo("guest"));
+            .body("amount", euros(56)).body("studentTickets", equalTo(0)).body("mode", equalTo("guest"));
 
         // Seat plan: hold, then order the held seat
         String client = "gast0000-0000-4000-8000-000000000001";
@@ -60,9 +60,13 @@ class GuestShopTest {
         given(spec).contentType(ContentType.JSON).body(Map.of("clientToken", client, "tables", seat))
             .post("/api/seats/hold").then().statusCode(200);
         Map<String, Object> seated = guestOrder("seated", 0, seat);
+        seated.remove("type");
+        seated.remove("qty");
+        seated.put("standingQty", 1);
         seated.put("clientToken", client);
+        // Parksaal seat (20 €) on top of one standard ticket (28 €)
         given(spec).contentType(ContentType.JSON).body(seated).post("/api/orders").then().statusCode(201)
-            .body("amount", euros(45));
+            .body("amount", euros(48));
     }
 
     @Test

@@ -49,8 +49,8 @@ class PresaleAndDeadlineTest {
     }
 
     private static String order(String email, Map<String, Integer> table) {
-        Map<String, Object> body = Map.of("name", "Frist", "email", email, "mode", "guest", "type", "seated",
-            "qty", 0, "tables", List.of(table), "consent", true, "printed", false);
+        Map<String, Object> body = Map.of("name", "Frist", "email", email, "mode", "guest", "standingQty", 1,
+            "tables", List.of(table), "consent", true, "printed", false);
         return given().contentType(ContentType.JSON).body(body).post("/api/orders").then().statusCode(201)
             .extract().path("id");
     }

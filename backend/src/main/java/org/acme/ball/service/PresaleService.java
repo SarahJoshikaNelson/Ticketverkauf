@@ -14,6 +14,7 @@ import java.time.format.DateTimeParseException;
 import java.util.Optional;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.ConfigDto;
+import org.acme.ball.entity.SaleMode;
 
 /**
  * The online presale window from {@code PRESALE_START} / {@code PRESALE_END}. Accepted formats:
@@ -69,10 +70,10 @@ public class PresaleService {
         }
     }
 
-    public ConfigDto config(Instant now) {
+    public ConfigDto config(Instant now, SaleMode saleMode) {
         return new ConfigDto(start == null ? null : Timestamps.format(start), end == null ? null : Timestamps.format(end),
             status(now).name(), config.supportEmail(), config.payment().deadlineDays(),
-            config.keycloak().issuer(), config.keycloak().frontendClientId());
+            config.keycloak().issuer(), config.keycloak().frontendClientId(), saleMode.name());
     }
 
     /** Parses one of the accepted formats; an invalid value stops the start with a clear message. */

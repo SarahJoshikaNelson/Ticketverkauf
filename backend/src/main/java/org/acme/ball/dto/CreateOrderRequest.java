@@ -15,10 +15,12 @@ import org.acme.ball.entity.TicketType;
  * {@code clientToken}: the browser session that holds the seats ({@code POST /api/seats/hold}); its
  * holds count as free for this order. Optional: without it only unheld seats can be ordered.
  * {@code studentDiscount}: one standard ticket at the student price (signed-in HTL account, once per account).
+ * {@code presaleToken}: the one-time presale invite token; required (and used up) while the sale mode is {@code PRESALE}.
  */
 public record CreateOrderRequest(String name, String email, BookingMode mode, TicketType type, int qty,
                                  Integer standingQty, List<TableSeatsDto> tables, boolean consent, boolean printed,
-                                 String clientToken, @JsonAlias("studentTicket") boolean studentDiscount) {
+                                 String clientToken, @JsonAlias("studentTicket") boolean studentDiscount,
+                                 String presaleToken) {
 
     /** Standard tickets asked for, in either form. */
     public int standingTickets() {

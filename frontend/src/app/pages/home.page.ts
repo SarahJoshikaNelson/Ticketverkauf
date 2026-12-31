@@ -41,7 +41,7 @@ import { FEATURED, PHOTO_CREDIT } from './memories';
           <div class="hero-buttons"><a class="button yellow" href="#tickets"><svg ballIcon="ticket"></svg> Jetzt Tickets sichern</a><a class="button outline" href="#gallery">Rückblick Maturaball 2026</a></div>
           <div class="hero-stamp" aria-label="Fünf Jahre. Eine Nacht."><span>FÜNF JAHRE.</span><strong>EINE NACHT.</strong><span>UNSER FINALE.</span></div>
           <div class="racing-line"></div>
-          <div class="hero-art"><img src="assets/grand-tourer.svg" alt="Markenfreier weißer Sportwagen"></div>
+          <div class="hero-art"><img src="assets/grand-tourer.svg" alt="Roter Sportwagen mit gelbem Rennstreifen"></div>
           <div class="hero-bottom"><span><svg ballIcon="pin"></svg> Im Palais</span><span><svg ballIcon="calendar"></svg> Termin folgt</span><span><svg ballIcon="spark"></svg> Black Tie. Full Speed.</span></div>
           <span class="hero-edition">LEONDING · THE GRADUATION EDITION</span>
         </div>
@@ -58,13 +58,13 @@ import { FEATURED, PHOTO_CREDIT } from './memories';
               <article class="ticket-card">
                 <div>
                   <span class="ticket-icon"><svg [ballIcon]="type === 'seated' ? 'seat' : 'ticket'"></svg></span>
-                  <h3>{{ type === 'seated' ? 'Sitzplatz-Ticket' : 'Standard-Ticket' }}</h3>
-                  <p>{{ type === 'seated' ? 'Balleintritt mit Sitzplatz nach Wahl.' : 'Balleintritt ohne Sitzplatz.' }}</p>
+                  <h3>{{ type === 'seated' ? 'Sitzplatz' : 'Standard-Ticket' }}</h3>
+                  <p>{{ type === 'seated' ? 'Fixer Platz an einem Tisch – als Aufpreis zu deinem Ticket.' : 'Balleintritt. An der Abendkassa ' + money(inventory.prices().evening) + '.' }}</p>
                   <span class="ticket-availability" [class.sold-out]="a.remaining(type) === 0">@if (a.remaining(type) === 0) {Ausverkauft} @else {Noch <b>{{ a.count(type) }}</b> verfügbar}</span>
                   @if (type === 'standing') {<p class="student-price">HTL-Schüler:innen: 1 Ticket um {{ money(inventory.prices().standingStudent) }} – mit HTL-Login.</p>}
                 </div>
                 <div class="ticket-right">
-                  <div class="price">{{ money(inventory.prices()[type]) }}<small>pro Person</small></div>
+                  <div class="price">@if (type === 'seated') {<small class="price-from">ab</small> {{ money(inventory.lowestSeatPrice()) }}<small>pro Platz</small>} @else {{{ money(inventory.prices().standing) }}<small>pro Person</small>}</div>
                   <button class="button" [class.light]="type === 'standing'" (click)="booking.startTicket(type)" [disabled]="a.remaining(type) === 0 || !config.open()">{{ !config.open() ? config.closedLabel() : a.remaining(type) === 0 ? 'Ausverkauft' : 'Ticket auswählen' }}</button>
                 </div>
               </article>

@@ -133,7 +133,7 @@ describe('Admin panel', () => {
     // No printed-card row any more
     expect(rows.map((r) => r[0])).toEqual([
       'Standard-Ticket€ 25,00 pro Ticket',
-      'Sitzplatz-Ticket€ 45,00 pro Ticket',
+      'Sitzplatz (Aufpreis)ab € 45,00 pro Platz',
       'Gesamt',
     ]);
     expect(rows.at(-1)).toEqual(['Gesamt', '40', '13', '1.147 / 1.200', '€ 1.240,00']);
@@ -255,7 +255,11 @@ describe('Admin panel', () => {
 
     tab('Werkzeuge');
     const buttons = [...el.querySelectorAll('.tools-grid button')].map(text);
-    expect(buttons).toEqual(['Alle Bestellungen als CSV', 'Jetzt neu laden']);
+    expect(buttons).toEqual([
+      'Alle Bestellungen als CSV',
+      'Gedruckte Tickets als PDF herunterladen',
+      'Jetzt neu laden',
+    ]);
     expect(text(el.querySelector('.danger-zone')!)).toContain('keinen');
   });
 });

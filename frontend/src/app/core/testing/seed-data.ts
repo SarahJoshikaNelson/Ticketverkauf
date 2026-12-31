@@ -18,7 +18,9 @@ export function seedOrders(): Order[] {
       printed: false,
       printFee: 0,
       amount: (type === 'seated' ? 45 : 35) * qty,
-      ...(type === 'seated' ? { seatedUnitPrice: 45 } : { standingUnitPrice: 35 }),
+      ...(type === 'seated'
+        ? { seatedAmount: 45 * qty, seatLines: [{ hall: Math.floor(i / 6), hallName: 'Saal', qty, unitPrice: 45 }] }
+        : { standingUnitPrice: 35 }),
       studentTickets: 0,
       mode: i % 2 ? 'guest' : 'student',
       status: i < 11 ? 'paid' : i < 16 ? 'payment' : 'email',
@@ -31,7 +33,7 @@ export function inventoryFor(orders: Order[]): Inventory {
   const active = orders.filter((o) => o.status !== 'cancelled');
   return {
     halls: ['Festsaal', 'Spiegelsaal', 'Gartensaal'],
-    prices: { standing: 35, seated: 45, standingStudent: 23 },
+    prices: { standing: 35, standingStudent: 23, evening: 40, seats: [45, 45, 45] },
     standingCapacity: 600,
     tables: [0, 1, 2].flatMap((hall) =>
       [1, 2, 3, 4].map((number) => ({
@@ -49,6 +51,7 @@ export function inventoryFor(orders: Order[]): Inventory {
       })),
     ),
     maxPerOrder: 6,
+    maxSeatsPerOrder: 6,
     standingReserved: active.reduce((n, o) => n + o.standingQty, 0),
     occupiedSeats: active.flatMap((o) => o.seats),
     printedTicketFee: 1.5,

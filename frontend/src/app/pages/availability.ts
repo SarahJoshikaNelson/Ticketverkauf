@@ -13,7 +13,7 @@ export function availabilityView(inv: InventoryStore) {
           ? 'Standard-Ticket'
           : 'Standard-Tickets'
         : n === 1
-          ? 'Sitzplatz-Ticket'
-          : 'Sitzplatz-Tickets',
+          ? 'Sitzplatz'
+          : 'Sitzplätze',
   };
 }

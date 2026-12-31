@@ -31,7 +31,8 @@ describe('BookingStore', () => {
 
   afterEach(() => http.verify());
 
-  it('limits the selection to six seats, also across tables', () => {
+  it('limits the selection to six seats (on top of the tickets), also across tables', () => {
+    booking.setStandingQty(1);
     booking.setHall(2);
     for (let i = 0; i < 4; i++) booking.changeTableSeats(4, 1);
     booking.setHall(1);
@@ -40,17 +41,16 @@ describe('BookingStore', () => {
       { hall: 2, table: 4, qty: 4 },
       { hall: 1, table: 3, qty: 2 },
     ]);
-    expect(toast.message()).toBe(
-      'Pro Buchung sind bis zu 6 Tickets möglich (Standard-Tickets und Sitzplätze zusammen).',
-    );
+    expect(toast.message()).toBe('Pro Buchung sind bis zu 6 Sitzplätze möglich.');
     booking.changeTableSeats(3, -1);
     expect(booking.seatedQty()).toBe(5);
-    expect(booking.total()).toBe(225);
+    expect(booking.total()).toBe(35 + 5 * 45);
     booking.changeTableSeats(3, -1);
     expect(booking.draft().tables).toEqual([{ hall: 2, table: 4, qty: 4 }]);
   });
 
   it('never chooses more seats at a table than are free there', () => {
+    booking.setStandingQty(1);
     // Table 1 in hall 0: 8 seats, 2 taken by a sample order.
     for (let i = 0; i < 8; i++) booking.changeTableSeats(1, 1);
     expect(inventory.freeAt(0, 1)).toBe(6);
@@ -58,13 +58,18 @@ describe('BookingStore', () => {
   });
 
   describe('standard tickets and seats in one order', () => {
-    it('starts empty: "Weiter" needs at least one ticket of any kind', () => {
+    it('starts empty: seats only after at least one standard ticket', () => {
       expect(booking.quantity()).toBe(0);
       expect(booking.selectionAvailable()).toBe(false);
+      expect(booking.seatsLocked()).toBe(true);
       booking.changeTableSeats(4, 1);
-      expect(booking.selectionAvailable()).toBe(true);
-      booking.changeTableSeats(4, -1);
+      expect(booking.seatedQty()).toBe(0);
+      expect(toast.message()).toContain('Wähle zuerst mindestens 1 Standard-Ticket');
       booking.setStandingQty(1);
+      expect(booking.seatsLocked()).toBe(false);
+      expect(booking.selectionAvailable()).toBe(true);
+      booking.changeTableSeats(4, 1);
+      expect(booking.seatedQty()).toBe(1);
       expect(booking.selectionAvailable()).toBe(true);
     });
 
@@ -77,19 +82,21 @@ describe('BookingStore', () => {
       expect(booking.seatedTotal()).toBe(2 * 45);
       expect(booking.total()).toBe(160);
       booking.setPrinted(true);
-      expect(booking.total()).toBe(160 + 4 * 1.5);
+      // One printed card per person: the seats belong to the two standard tickets
+      expect(booking.cards()).toBe(2);
+      expect(booking.total()).toBe(160 + 2 * 1.5);
     });
 
-    it('shares the six-ticket limit between standard tickets and seats', () => {
-      booking.setStandingQty(5);
+    it('limits tickets and seats separately: up to 6 tickets plus up to 6 seats', () => {
+      booking.setStandingQty(6);
       booking.changeTableSeats(4, 1);
       booking.changeTableSeats(4, 1);
-      expect(booking.seatedQty()).toBe(1);
-      expect(toast.message()).toContain('Standard-Tickets und Sitzplätze zusammen');
-      // With a seat in the cart, at most 5 standard tickets
+      expect(booking.seatedQty()).toBe(2);
       booking.changeQty(1);
-      expect(booking.draft().standingQty).toBe(5);
-      expect(booking.maxStanding()).toBe(5);
+      expect(booking.draft().standingQty).toBe(6);
+      expect(booking.maxStanding()).toBe(6);
+      expect(booking.quantity()).toBe(8);
+      expect(booking.selectionAvailable()).toBe(true);
     });
 
     it('edits the cart from the summary: fewer standard tickets, tables removed', () => {
@@ -100,9 +107,15 @@ describe('BookingStore', () => {
       booking.changeTableSeats(2, 1);
       booking.removeTable({ hall: 0, table: 4, qty: 2 });
       expect(booking.draft().tables).toEqual([{ hall: 1, table: 2, qty: 1 }]);
+      // The last standard ticket stays while seats are in the cart
       booking.setStandingQty(0);
-      expect(booking.quantity()).toBe(1);
-      expect(booking.total()).toBe(45);
+      expect(booking.draft().standingQty).toBe(1);
+      expect(toast.message()).toContain('Entferne zuerst die Sitzplätze');
+      expect(booking.quantity()).toBe(2);
+      expect(booking.total()).toBe(35 + 45);
+      booking.removeTable({ hall: 1, table: 2, qty: 1 });
+      booking.setStandingQty(0);
+      expect(booking.quantity()).toBe(0);
     });
 
     it('holds only the seats on "Weiter" and orders both kinds in one request', async () => {
@@ -187,11 +200,11 @@ describe('BookingStore', () => {
     expect(booking.total()).toBe(3 * 35);
     booking.setStudentDiscount(true);
 
-    // Only for standard tickets: seats alone get no discount
-    booking.setStandingQty(0);
+    // Only for a standard ticket: the seat surcharge is never discounted
+    booking.setStandingQty(1);
     booking.changeTableSeats(4, 1);
-    expect(booking.studentTicketActive()).toBe(false);
-    expect(booking.total()).toBe(45);
+    expect(booking.studentTicketActive()).toBe(true);
+    expect(booking.total()).toBe(23 + 45);
     booking.changeTableSeats(4, -1);
     booking.setStandingQty(3);
 
@@ -237,18 +250,20 @@ describe('BookingStore', () => {
   });
 
   it('returns to the plan and reduces a table that filled up on a 409 from the server', async () => {
+    booking.setStandingQty(1);
     booking.changeTableSeats(4, 1);
     booking.changeTableSeats(4, 1);
     booking.chooseGuest();
     booking.submitContact('Sitzgast', 'sitz@example.invalid', true);
     booking.setPrinted(true);
-    expect(booking.total()).toBe(93);
+    // 1 ticket + 2 seats + 2 printed cards (the second seat gets a seat card of its own)
+    expect(booking.total()).toBe(35 + 2 * 45 + 2 * 1.5);
 
     const placing = booking.placeOrder();
     const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/orders'));
     expect(post.request.headers.has('Idempotency-Key')).toBe(true);
     expect(post.request.body).toMatchObject({
-      standingQty: 0,
+      standingQty: 1,
       printed: true,
       tables: [{ hall: 0, table: 4, qty: 2 }],
     });
@@ -274,6 +289,7 @@ describe('BookingStore', () => {
   });
 
   it('names every full table and switches to the hall of the first', async () => {
+    booking.setStandingQty(1);
     booking.setHall(2);
     booking.changeTableSeats(3, 1);
     booking.changeTableSeats(3, 1);
@@ -310,6 +326,7 @@ describe('BookingStore', () => {
   });
 
   it('resends an identical booking with the same idempotency key, a changed one with a new key', async () => {
+    booking.setStandingQty(1);
     booking.changeTableSeats(4, 1);
     booking.chooseGuest();
     booking.submitContact('Retry', 'retry@example.invalid', true);
@@ -382,6 +399,7 @@ describe('BookingStore', () => {
     const releaseUrl = (r: { url: string }) => r.url.endsWith('/seats/release');
 
     function chooseSeats(): void {
+      booking.setStandingQty(1);
       booking.changeTableSeats(4, 1);
       booking.changeTableSeats(4, 1);
     }

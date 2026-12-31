@@ -37,7 +37,7 @@ class MailSmtpFailureTest {
     @Test
     void failedConfirmationMailCancelsTheOrderAndReleasesSeats() {
         Map<String, Object> order = Map.of("name", "Gast", "email", "gast@example.invalid", "mode", "guest",
-            "type", "seated", "qty", 0, "tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1)), "consent", true);
+            "standingQty", 1, "tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1)), "consent", true);
         given().contentType(ContentType.JSON).header("Idempotency-Key", "k-1").body(order).post("/api/orders").then()
             .statusCode(502).body("code", equalTo("MAIL_FAILED"));
         given().get("/api/admin/orders").then().body("$", hasSize(1)).body("[0].status", equalTo("cancelled"));

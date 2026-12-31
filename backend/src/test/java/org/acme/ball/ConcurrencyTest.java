@@ -121,7 +121,7 @@ class ConcurrencyTest {
     }
 
     private static Map<String, Object> seated(String email, List<Map<String, Integer>> tables) {
-        return Map.of("name", "Gast", "email", email, "mode", "guest", "type", "seated", "qty", 0,
+        return Map.of("name", "Gast", "email", email, "mode", "guest", "standingQty", 1,
             "tables", tables, "consent", true, "printed", false);
     }
 

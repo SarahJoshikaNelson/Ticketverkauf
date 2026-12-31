@@ -138,36 +138,36 @@ class KeycloakTest {
     }
 
     @Test
-    void oneStudentTicketPerAccountAtTwentyThreeEurosTheRestAtTwentyFive() throws InterruptedException {
+    void oneStudentTicketPerAccountAtTwentySixEurosTheRestAtTwentyEight() throws InterruptedException {
         String anna = AdminAuth.token("if220001");
-        // 1 × 23 € + 2 × 25 € = 73 €, priced by the server; the account's e-mail address is used
+        // 1 × 26 € + 2 × 28 € = 82 €, priced by the server; the account's e-mail address is used
         String first = order(anna, standing(3, "student", true)).statusCode(201)
-            .body("amount", euros(73)).body("studentTickets", equalTo(1))
-            .body("standingUnitPrice", euros(25)).body("studentUnitPrice", euros(23))
+            .body("amount", euros(82)).body("studentTickets", equalTo(1))
+            .body("standingUnitPrice", euros(28)).body("studentUnitPrice", euros(26))
             .body("email", equalTo("if220001@htl-leonding.ac.at")).body("mode", equalTo("student"))
             .extract().path("id");
         given().header("Authorization", "Bearer " + anna).get("/api/me").then()
             .body("canBuyStudentTicket", equalTo(false));
 
-        // A second discount for the same account is refused; without it the order costs 25 € each
+        // A second discount for the same account is refused; without it the order costs 28 € each
         order(anna, standing(1, "student", true)).statusCode(409).body("code", equalTo("STUDENT_DISCOUNT_USED"));
-        order(anna, standing(1, "student", false)).statusCode(201).body("amount", euros(25))
+        order(anna, standing(1, "student", false)).statusCode(201).body("amount", euros(28))
             .body("studentTickets", equalTo(0)).body("studentUnitPrice", nullValue());
 
         // Another account has its own discount
-        order(AdminAuth.token("if220002"), standing(1, "student", true)).statusCode(201).body("amount", euros(23));
+        order(AdminAuth.token("if220002"), standing(1, "student", true)).statusCode(201).body("amount", euros(26));
 
         // Cancelling the discounted order frees the discount again
         given().header("Authorization", "Bearer " + AdminAuth.adminToken())
             .post("/api/admin/orders/" + first + "/cancel").then().statusCode(200);
-        order(anna, standing(1, "student", true)).statusCode(201).body("amount", euros(23));
+        order(anna, standing(1, "student", true)).statusCode(201).body("amount", euros(26));
 
         for (int i = 0; i < 50 && mailbox.getMailsSentTo("if220002@htl-leonding.ac.at").isEmpty(); i++) {
             Thread.sleep(50);
         }
         Mail mail = mailbox.getMailsSentTo("if220002@htl-leonding.ac.at").getFirst();
         assertTrue(mail.getHtml().contains("Standard-Ticket (HTL-Schüler)"), "student line in the mail");
-        assertTrue(mail.getHtml().contains("23,00 €"));
+        assertTrue(mail.getHtml().contains("26,00 €"));
     }
 
     @Test
@@ -179,7 +179,7 @@ class KeycloakTest {
         seated.put("tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1)));
         order(AdminAuth.token("if220003"), seated).statusCode(400).body("code", equalTo("DISCOUNT_NOT_AVAILABLE"));
         // Guests pay the regular price
-        order(null, standing(2, "guest", false)).statusCode(201).body("amount", euros(50));
+        order(null, standing(2, "guest", false)).statusCode(201).body("amount", euros(56));
     }
 
     @Test
@@ -189,8 +189,8 @@ class KeycloakTest {
         mixed.remove("qty");
         mixed.put("standingQty", 2);
         mixed.put("tables", List.of(Map.of("hall", 0, "table", 2, "qty", 1)));
-        // 1 × 23 (student) + 1 × 25 + 1 × 45
-        order(AdminAuth.token("if220004"), mixed).statusCode(201).body("amount", euros(93))
+        // 1 × 26 (student) + 1 × 28 + 1 × 30 (Bildersaal seat)
+        order(AdminAuth.token("if220004"), mixed).statusCode(201).body("amount", euros(84))
             .body("studentTickets", equalTo(1)).body("standingQty", equalTo(2)).body("seatedQty", equalTo(1));
         // Seats only: no standard ticket to discount
         mixed.put("standingQty", 0);

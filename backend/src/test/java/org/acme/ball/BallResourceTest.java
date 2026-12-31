@@ -72,7 +72,7 @@ class BallResourceTest {
     }
 
     private static Map<String, Object> seated(List<Map<String, Integer>> tables, String email) {
-        return Map.of("name", "Sitzgast", "email", email, "mode", "guest", "type", "seated", "qty", 0,
+        return Map.of("name", "Sitzgast", "email", email, "mode", "guest", "standingQty", 1,
             "tables", tables, "consent", true);
     }
 
@@ -105,7 +105,7 @@ class BallResourceTest {
         given().get("/api/admin/orders").then().statusCode(200).body("$", hasSize(0));
         given().get("/api/inventory").then()
             .body("standingReserved", equalTo(0))
-            .body("standingCapacity", equalTo(1104))
+            .body("standingCapacity", equalTo(1200))
             .body("occupiedSeats", hasSize(0))
             .body("halls", equalTo(List.of("Bildersaal", "Parksaal", "Festsaalgalerie", "Roter Saal", "Bildersaalgalerie")))
             .body("tables", hasSize(82))
@@ -113,17 +113,22 @@ class BallResourceTest {
             .body("tables[0].label", equalTo("Lehrertisch"))
             .body("tables[0].sellable", equalTo(false))
             .body("tables[0].right", equalTo(15))
-            .body("maxPerOrder", equalTo(6))
-            .body("prices.standing", euros(25))
-            .body("prices.standingStudent", euros(23))
-            .body("prices.seated", euros(45));
+            .body("maxPerOrder", equalTo(10))
+            .body("maxSeatsPerOrder", equalTo(10))
+            .body("prices.standing", euros(28))
+            .body("prices.standingStudent", euros(26))
+            .body("prices.evening", euros(32))
+            // Seat surcharge per hall (same order as "halls"), on top of a ticket
+            .body("prices.seats[0]", euros(30)).body("prices.seats[1]", euros(20))
+            .body("prices.seats[2]", euros(30)).body("prices.seats[3]", euros(25))
+            .body("prices.seats[4]", euros(25));
     }
 
     @Test
     void guestOrderSendsPaymentMailOnlyAfterVerification() throws InterruptedException {
         String email = "test@example.invalid";
         String id = order(standing(2, email)).statusCode(201)
-            .body("status", equalTo("email")).body("amount", euros(50)).body("payment", nullValue())
+            .body("status", equalTo("email")).body("amount", euros(56)).body("payment", nullValue())
             .extract().path("id");
         assertEquals(1, mailsTo(email, 1).size());
 
@@ -141,7 +146,7 @@ class BallResourceTest {
         Mail confirm = mails.get(0);
         assertEquals("Bitte bestätige deine Ticket-Reservierung – Maturaball HTL Leonding", confirm.getSubject());
         assertTrue(confirm.getHtml().contains("E-Mail-Adresse bestätigen &amp; Tickets reservieren"));
-        assertTrue(confirm.getHtml().contains("2 × Sitzplatz-Ticket"));
+        assertTrue(confirm.getHtml().contains("2 × Sitzplatz Bildersaal"));
         assertTrue(confirm.getHtml().contains("http://localhost:4200/#order/" + id + "?confirm=1"));
         assertTrue(confirm.getText().contains("#order/" + id + "?confirm=1"), "plain-text alternative");
 
@@ -154,19 +159,21 @@ class BallResourceTest {
         assertTrue(invoice.getHtml().contains("ASPKAT2LXXX"));
         assertTrue(invoice.getHtml().contains("Maturaball HTL Leonding"));
         assertTrue(invoice.getHtml().contains("Sitzgast " + id), "Verwendungszweck: Name + Bestellnummer");
-        assertTrue(invoice.getHtml().contains("90,00 €"));
+        assertTrue(invoice.getHtml().contains("88,00 €"), "1 × 28 + 2 × 30 (Bildersaal)");
         assertEquals(1, invoice.getAttachments().size(), "EPC payment QR code");
 
         given().post("/api/admin/orders/" + id + "/payment").then().statusCode(200)
             .body("tickets.ticketNumber", contains("CARS-0001", "CARS-0002"))
-            .body("tickets[0].category", equalTo("seated"))
-            .body("tickets[0].seatLabel", equalTo("Bildersaal · Tisch 4"));
+            // The standard ticket carries the first seat; the second seat gets a seat card of its own.
+            .body("tickets[0].category", equalTo("standing"))
+            .body("tickets[0].seatLabel", equalTo("Bildersaal · Tisch 4"))
+            .body("tickets[1].category", equalTo("seated"));
         given().post("/api/admin/orders/" + id + "/payment").then().statusCode(200);
         assertEquals(3, mailsTo(email, 3).size(), "marking paid twice sends one ticket mail");
         Mail ticketMail = mailbox.getMailsSentTo(email).get(2);
         assertEquals("Deine Eintrittskarten – Maturaball HTL Leonding", ticketMail.getSubject());
         assertTrue(ticketMail.getHtml().contains("CARS-0002"));
-        assertTrue(ticketMail.getHtml().contains("Sitzplatz-Ticket"));
+        assertTrue(ticketMail.getHtml().contains("Sitzplatzkarte (ohne Eintritt)"));
         assertEquals(2, ticketMail.getAttachments().size(), "one QR code per ticket");
 
         given().get("/api/orders/" + id + "/tickets/CARS-0001/qr").then().statusCode(200)
@@ -223,14 +230,14 @@ class BallResourceTest {
             .body("payment.iban", equalTo("AT432032032502582484"))
             .body("payment.bic", equalTo("ASPKAT2LXXX"))
             .body("payment.recipient", equalTo("Maturaball HTL Leonding"))
-            .body("payment.amount", euros(90))
+            .body("payment.amount", euros(88))
             .body("payment.purpose", equalTo("Jörg Müßig " + id))
             .extract().path("payment.reference");
         assertTrue(reference.matches("BALL-2026-\\d{5}"), reference);
 
         // EPC069-12: exactly 11 lines, no trailing newline, remittance text = name + booking number (ASCII).
         String expected = String.join("\n", "BCD", "002", "1", "SCT", "ASPKAT2LXXX", "Maturaball HTL Leonding",
-            "AT432032032502582484", "EUR90.00", "", "", "Joerg Muessig " + id);
+            "AT432032032502582484", "EUR88.00", "", "", "Joerg Muessig " + id);
         given().get("/api/orders/" + id).then().body("payment.epcQrPayload", equalTo(expected));
 
         // The PNG on the order page decodes to exactly that text.
@@ -257,17 +264,17 @@ class BallResourceTest {
     @Test
     void printedTicketsAddSurchargeAndArePaidInCash() throws InterruptedException {
         String email = "druck@example.invalid";
-        given().get("/api/inventory").then().body("printedTicketFee", euros(1.5));
+        given().get("/api/inventory").then().body("printedTicketFee", euros(3));
         Map<String, Object> body = new java.util.HashMap<>(standing(2, email));
         body.put("printed", true);
         String id = order(body).statusCode(201)
-            .body("printed", equalTo(true)).body("printFee", euros(3)).body("amount", euros(53))
+            .body("printed", equalTo(true)).body("printFee", euros(6)).body("amount", euros(62))
             .extract().path("id");
         assertTrue(mailsTo(email, 1).getFirst().getHtml().contains("Gedruckte Ballkarten"));
 
         given().post("/api/orders/" + id + "/verify").then().statusCode(200)
-            .body("payment.amount", euros(53))
-            .body("payment.epcQrPayload", org.hamcrest.Matchers.containsString("\nEUR53.00\n"));
+            .body("payment.amount", euros(62))
+            .body("payment.epcQrPayload", org.hamcrest.Matchers.containsString("\nEUR62.00\n"));
         String invoice = mailsTo(email, 2).get(1).getHtml();
         assertTrue(invoice.contains("inkl. gedruckter Ballkarten"));
         assertTrue(invoice.contains("bar bei unserem Ticketverkauf"));
@@ -284,7 +291,7 @@ class BallResourceTest {
     void digitalOnlyOrdersHaveNoSurchargeAndDefaultToTransfer() {
         String id = confirmed(standing(2, "digital@example.invalid"));
         given().get("/api/orders/" + id).then().body("printed", equalTo(false)).body("printFee", euros(0))
-            .body("amount", euros(50)).body("paidAt", nullValue());
+            .body("amount", euros(56)).body("paidAt", nullValue());
         given().post("/api/admin/orders/" + id + "/payment").then().body("paymentMethod", equalTo("transfer"));
     }
 
@@ -313,25 +320,28 @@ class BallResourceTest {
         String email = "misch@example.invalid";
         String id = order(mixed(2, List.of(table(2, 200, 2)), email)).statusCode(201)
             .body("qty", equalTo(4)).body("standingQty", equalTo(2)).body("seatedQty", equalTo(2))
-            .body("standingUnitPrice", euros(25)).body("seatedUnitPrice", euros(45))
-            .body("amount", euros(140)).body("seats.table", contains(200, 200)).body("seats.seat", contains(1, 2))
+            .body("standingUnitPrice", euros(28)).body("seatedAmount", euros(60))
+            .body("seatLines[0].hallName", equalTo("Festsaalgalerie")).body("seatLines[0].qty", equalTo(2))
+            .body("seatLines[0].unitPrice", euros(30)).body("cards", equalTo(2))
+            .body("amount", euros(116)).body("seats.table", contains(200, 200)).body("seats.seat", contains(1, 2))
             .extract().path("id");
         assertEquals(2, standingReserved());
         assertEquals(2, occupiedSeats());
 
         String verification = mailsTo(email, 1).getFirst().getText();
-        assertTrue(verification.contains("2 × Standard-Ticket à 25,00"), verification);
-        assertTrue(verification.contains("2 × Sitzplatz-Ticket à 45,00"), verification);
+        assertTrue(verification.contains("2 × Standard-Ticket à 28,00"), verification);
+        assertTrue(verification.contains("2 × Sitzplatz Festsaalgalerie à 30,00"), verification);
         assertTrue(verification.contains("Festsaalgalerie · Tisch 200 · 2 Plätze"), verification);
 
-        given().post("/api/orders/" + id + "/verify").then().statusCode(200).body("payment.amount", euros(140));
+        given().post("/api/orders/" + id + "/verify").then().statusCode(200).body("payment.amount", euros(116));
+        // One ticket per person: both standard tickets carry a seat.
         given().post("/api/admin/orders/" + id + "/payment?method=transfer").then().statusCode(200)
-            .body("tickets", hasSize(4))
-            .body("tickets.category", equalTo(List.of("seated", "seated", "standing", "standing")))
+            .body("tickets", hasSize(2))
+            .body("tickets.category", equalTo(List.of("standing", "standing")))
             .body("tickets[0].seat.table", equalTo(200))
-            .body("tickets[2].seat", nullValue());
+            .body("tickets[1].seat.seat", equalTo(2));
         String tickets = mailsTo(email, 3).getLast().getText();
-        assertTrue(tickets.contains("2 × Standard-Ticket + 2 × Sitzplatz-Ticket"), tickets);
+        assertTrue(tickets.contains("2 × Standard-Ticket + 2 × Sitzplatz"), tickets);
 
         given().post("/api/admin/orders/" + id + "/cancel").then().statusCode(200);
         assertEquals(0, standingReserved());
@@ -340,37 +350,38 @@ class BallResourceTest {
 
     @Test
     void adminStatsSplitPaidPendingAndUnconfirmedRevenueExactly() {
-        // Paid: 2 standard tickets + printed cards (2 × 25 + 2 × 1.50 = 53)
+        // Paid: 2 standard tickets + printed cards (2 × 28 + 2 × 3 = 62)
         Map<String, Object> printed = new java.util.HashMap<>(standing(2, "bezahlt@example.invalid"));
         printed.put("printed", true);
         String paid = confirmed(printed);
         given().post("/api/admin/orders/" + paid + "/payment?method=cash").then().statusCode(200);
-        // Awaiting payment: 1 standard + 1 seat (25 + 45 = 70)
+        // Awaiting payment: 1 standard + 1 Parksaal seat (28 + 20 = 48)
         confirmed(mixed(1, List.of(table(1, 150, 1)), "offen@example.invalid"));
-        // E-mail not confirmed yet: 1 seat (45)
+        // E-mail not confirmed yet: 1 standard + 1 Parksaal seat (48)
         order(seated(List.of(table(1, 150, 1)), "unbestaetigt@example.invalid")).statusCode(201);
         // Cancelled: counts nowhere
         String cancelled = order(standing(3, "storno@example.invalid")).statusCode(201).extract().path("id");
         given().post("/api/admin/orders/" + cancelled + "/cancel").then().statusCode(200);
 
         given().get("/api/admin/stats").then().statusCode(200)
-            .body("paidRevenue", euros(53)).body("pendingRevenue", euros(70))
-            .body("expectedRevenue", euros(123)).body("unconfirmedRevenue", euros(45))
+            .body("paidRevenue", euros(62)).body("pendingRevenue", euros(48))
+            .body("expectedRevenue", euros(110)).body("unconfirmedRevenue", euros(48))
             .body("ordersPaid", equalTo(1)).body("ordersAwaitingPayment", equalTo(1))
             .body("ordersUnconfirmed", equalTo(1)).body("ordersCancelled", equalTo(1))
             .body("categories.type", equalTo(List.of("standing", "seated")))
             .body("categories[0].name", equalTo("Standard-Ticket"))
-            .body("categories[0].unitPrice", euros(25))
-            .body("categories[0].capacity", equalTo(1104))
+            .body("categories[0].unitPrice", euros(28))
+            .body("categories[0].capacity", equalTo(1200))
             .body("categories[0].paid", equalTo(2)).body("categories[0].awaitingPayment", equalTo(1))
-            .body("categories[0].unconfirmed", equalTo(0)).body("categories[0].free", equalTo(1101))
-            .body("categories[0].paidRevenue", euros(50)).body("categories[0].pendingRevenue", euros(25))
+            .body("categories[0].unconfirmed", equalTo(1)).body("categories[0].free", equalTo(1196))
+            .body("categories[0].paidRevenue", euros(56)).body("categories[0].pendingRevenue", euros(28))
+            .body("categories[1].unitPrice", euros(20))
             .body("categories[1].capacity", equalTo(802))
             .body("categories[1].paid", equalTo(0)).body("categories[1].awaitingPayment", equalTo(1))
             .body("categories[1].unconfirmed", equalTo(1)).body("categories[1].free", equalTo(800))
-            .body("categories[1].paidRevenue", euros(0)).body("categories[1].pendingRevenue", euros(45))
-            .body("printed.fee", euros(1.5)).body("printed.tickets", equalTo(2))
-            .body("printed.paidTickets", equalTo(2)).body("printed.paidRevenue", euros(3))
+            .body("categories[1].paidRevenue", euros(0)).body("categories[1].pendingRevenue", euros(20))
+            .body("printed.fee", euros(3)).body("printed.tickets", equalTo(2))
+            .body("printed.paidTickets", equalTo(2)).body("printed.paidRevenue", euros(6))
             .body("printed.pendingRevenue", euros(0));
 
         // Admins only
@@ -381,27 +392,33 @@ class BallResourceTest {
     @Test
     void mixedOrdersNeedAtLeastOneTicketAndRespectTheLimit() {
         order(mixed(0, List.of(), "leer@example.invalid")).statusCode(400).body("code", equalTo("INVALID_QUANTITY"));
-        // 6 tickets per order in total, whatever the mix
-        order(mixed(5, List.of(table(0, 2, 2)), "viel@example.invalid")).statusCode(400)
-            .body("code", equalTo("INVALID_QUANTITY"));
+        // Up to 10 tickets plus up to 10 seats per order
+        order(mixed(11, List.of(), "viel@example.invalid")).statusCode(400).body("code", equalTo("INVALID_QUANTITY"));
+        order(mixed(1, List.of(table(0, 2, 11)), "viele-plaetze@example.invalid")).statusCode(400)
+            .body("code", equalTo("INVALID_SEATS"));
         order(mixed(-1, List.of(table(0, 2, 1)), "minus@example.invalid")).statusCode(400);
-        // Only seats, or only standard tickets, in the new form
-        // Table 5 in the Bildersaal has 4 seats: this takes all of them.
-        order(mixed(0, List.of(table(0, 5, 4)), "nur-sitz@example.invalid")).statusCode(201)
-            .body("standingQty", equalTo(0)).body("seatedQty", equalTo(4)).body("amount", euros(180));
+        // A seat is a surcharge: seats only together with at least one standard ticket
+        order(mixed(0, List.of(table(0, 5, 4)), "nur-sitz@example.invalid")).statusCode(400)
+            .body("code", equalTo("STANDARD_TICKET_REQUIRED"));
+        // One standard ticket is enough for several seats. Table 5 in the Bildersaal has 4 seats: all of them.
+        order(mixed(1, List.of(table(0, 5, 4)), "ein-ticket@example.invalid")).statusCode(201)
+            .body("standingQty", equalTo(1)).body("seatedQty", equalTo(4)).body("amount", euros(148))
+            .body("cards", equalTo(4));
+        order(mixed(10, List.of(table(0, 2, 10)), "voll-ausgenutzt@example.invalid")).statusCode(201)
+            .body("qty", equalTo(20)).body("amount", euros(580));
         order(mixed(3, List.of(), "nur-standard@example.invalid")).statusCode(201)
-            .body("seatedQty", equalTo(0)).body("amount", euros(75));
+            .body("seatedQty", equalTo(0)).body("amount", euros(84));
         // A full table rejects the whole mixed order: no standard tickets are booked either
         order(mixed(2, List.of(table(0, 5, 1)), "zu-spaet@example.invalid")).statusCode(409)
             .body("code", equalTo("SEAT_TAKEN"));
-        assertEquals(3, standingReserved());
+        assertEquals(14, standingReserved());
     }
 
     @Test
     void seatConflictIsRejectedAndCancellationReleasesSeats() {
         // Table 5 in the Bildersaal has 4 seats.
         String id = order(seated(List.of(table(0, 5, 3)), "sitz@example.invalid")).statusCode(201)
-            .body("qty", equalTo(3)).body("amount", euros(135)).body("seats.seat", contains(1, 2, 3))
+            .body("qty", equalTo(4)).body("amount", euros(118)).body("seats.seat", contains(1, 2, 3))
             .extract().path("id");
         assertEquals(3, occupiedSeats());
 
@@ -420,8 +437,11 @@ class BallResourceTest {
     @Test
     void oneOrderCanTakeSeatsAtSeveralTables() {
         order(seated(List.of(table(0, 2, 4), table(3, 50, 2)), "mehrere@example.invalid")).statusCode(201)
-            .body("qty", equalTo(6)).body("seats", hasSize(6));
-        order(seated(List.of(table(0, 2, 4), table(3, 50, 3)), "zuviel@example.invalid")).statusCode(400)
+            .body("qty", equalTo(7)).body("seats", hasSize(6))
+            .body("seatLines.hallName", equalTo(List.of("Bildersaal", "Roter Saal")))
+            .body("seatedAmount", euros(4 * 30 + 2 * 25));
+        order(seated(List.of(table(0, 3, 4), table(3, 51, 3), table(0, 4, 4)), "zuviel@example.invalid"))
+            .statusCode(400)
             .body("code", equalTo("INVALID_SEATS"));
     }
 
@@ -451,8 +471,8 @@ class BallResourceTest {
         given().post("/api/admin/orders/" + verified + "/payment").then().statusCode(200).body("status", equalTo("paid"));
         given().post("/api/admin/orders/" + verified + "/payment").then().statusCode(200).body("status", equalTo("paid"));
         given().get("/api/admin/orders").then()
-            .body("findAll { it.status == 'paid' }.amount.sum()", euros(50))
-            .body("findAll { it.status == 'email' }.amount.sum()", euros(25));
+            .body("findAll { it.status == 'paid' }.amount.sum()", euros(56))
+            .body("findAll { it.status == 'email' }.amount.sum()", euros(28));
     }
 
     @Test
@@ -467,15 +487,19 @@ class BallResourceTest {
 
     @Test
     void invalidQuantitiesAndSoldOutStandingAreRejected() {
-        order(standing(7, "zuviel@example.invalid")).statusCode(400).body("code", equalTo("INVALID_QUANTITY"));
+        order(standing(11, "zuviel@example.invalid")).statusCode(400).body("code", equalTo("INVALID_QUANTITY"));
         order(seated(List.of(table(0, 1, 1)), "ungueltig@example.invalid")).statusCode(400);
         order(seated(List.of(table(1, 153, 1), table(1, 153, 1)), "doppelt@example.invalid")).statusCode(400);
-        for (int i = 0; i < 183; i++) {
-            order(standing(6, "voll" + i + "@example.invalid")).statusCode(201);
+        // 1200 admission tickets in total; seat buyers need one of them too.
+        for (int i = 0; i < 119; i++) {
+            order(standing(10, "voll" + i + "@example.invalid")).statusCode(201);
         }
-        // 1098 of 1104 reserved: 6 left.
-        order(standing(6, "rest@example.invalid")).statusCode(201);
+        // 1190 of 1200 reserved: 10 left, 9 of them with seats.
+        order(mixed(10, List.of(table(0, 2, 9)), "rest@example.invalid")).statusCode(201);
         order(standing(1, "rest@example.invalid")).statusCode(409).body("code", equalTo("STANDING_UNAVAILABLE"));
+        // Seats are still free, but without an admission ticket nobody can book them any more.
+        order(seated(List.of(table(0, 3, 1)), "nur-sitz@example.invalid")).statusCode(409)
+            .body("code", equalTo("STANDING_UNAVAILABLE"));
     }
 
     @Test

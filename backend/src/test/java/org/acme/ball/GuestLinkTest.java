@@ -90,7 +90,7 @@ class GuestLinkTest {
             .body("id", equalTo(List.of(b, a)))
             .body("email", equalTo(List.of("oma@example.invalid", "oma@example.invalid")));
         given().header(HEADER, session).get("/api/orders/" + a).then().statusCode(200)
-            .body("amount", comparesEqualTo(new BigDecimal("25.00")));
+            .body("amount", comparesEqualTo(new BigDecimal("28.00")));
         // The link works once
         useLink(m.group(1)).statusCode(401).body("code", equalTo("INVALID_LINK"));
     }

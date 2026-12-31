@@ -19,7 +19,15 @@ import {
   Me,
   Order,
   PaymentMethod,
+  PresaleInviteResult,
+  PresaleToken,
+  PresaleValidation,
+  SaleMode,
   TableSeats,
+  CreateVorballOrderRequest,
+  VorballAvailability,
+  VorballOrder,
+  VorballStats,
 } from './models';
 
 /**
@@ -101,14 +109,141 @@ export class ApiService {
    * Holds seats at the chosen tables for this browser session (10 minutes); the server assigns
    * them. 409 `SEAT_TAKEN` names the tables that are too full.
    */
-  holdSeats(tables: TableSeats[]): Promise<{ tables: TableSeats[]; holdExpiresAt: string }> {
+  holdSeats(
+    tables: TableSeats[],
+    presaleToken?: string | null,
+  ): Promise<{ tables: TableSeats[]; holdExpiresAt: string }> {
     return this.call(
       firstValueFrom(
         this.http.post<{ tables: TableSeats[]; holdExpiresAt: string }>(`${this.base}/seats/hold`, {
           clientToken: clientToken(),
           tables,
+          ...(presaleToken ? { presaleToken } : {}),
         }),
       ),
+    );
+  }
+
+  /** Checks a presale invite link without using it up. */
+  validatePresale(token: string): Promise<PresaleValidation> {
+    return this.call(
+      firstValueFrom(
+        this.http.get<PresaleValidation>(`${this.base}/presale/validate`, { params: { token } }),
+      ),
+    );
+  }
+
+  adminSaleMode(): Promise<SaleMode> {
+    return this.call(
+      firstValueFrom(this.http.get<{ mode: SaleMode }>(`${this.base}/admin/presale/mode`)),
+    ).then((r) => r.mode);
+  }
+
+  setSaleMode(mode: SaleMode): Promise<SaleMode> {
+    return this.call(
+      firstValueFrom(
+        this.http.put<{ mode: SaleMode }>(`${this.base}/admin/presale/mode`, { mode }),
+      ),
+    ).then((r) => r.mode);
+  }
+
+  /** E-mails a one-time presale link to every address in `text` (one per line; CSV works too). */
+  sendPresaleInvites(text: string): Promise<PresaleInviteResult[]> {
+    return this.call(
+      firstValueFrom(
+        this.http.post<PresaleInviteResult[]>(`${this.base}/admin/presale/invite`, { text }),
+      ),
+    );
+  }
+
+  /**
+   * All printed ball cards as one PDF (one ticket per page) with the number of tickets. Errors come
+   * back as a JSON blob; they are read here so callers get the usual `ApiError` (e.g. 404
+   * `NO_PRINTED_TICKETS`).
+   */
+  async printedTicketsPdf(): Promise<{ blob: Blob; count: number }> {
+    try {
+      const res = await firstValueFrom(
+        this.http.get(`${this.base}/admin/tickets/printed/pdf`, {
+          responseType: 'blob',
+          observe: 'response',
+        }),
+      );
+      return { blob: res.body!, count: Number(res.headers.get('X-Ticket-Count') ?? 0) };
+    } catch (err) {
+      if (err instanceof HttpErrorResponse && err.error instanceof Blob) {
+        let body: { code?: string; message?: string } = {};
+        try {
+          body = JSON.parse(await err.error.text());
+        } catch {
+          // not JSON
+        }
+        throw new ApiError(
+          err.status,
+          body.code ?? 'HTTP_' + err.status,
+          body.message ?? err.message,
+        );
+      }
+      throw ApiError.from(err);
+    }
+  }
+
+  // ---- Vorball am Empire (separate shop) ----------------------------------------------------------
+
+  vorballAvailability(): Promise<VorballAvailability> {
+    return this.call(
+      firstValueFrom(this.http.get<VorballAvailability>(`${this.base}/vorball/availability`)),
+    );
+  }
+
+  createVorballOrder(
+    body: CreateVorballOrderRequest,
+    idempotencyKey: string,
+  ): Promise<VorballOrder> {
+    return this.call(
+      firstValueFrom(
+        this.http.post<VorballOrder>(`${this.base}/vorball/orders`, body, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        }),
+      ),
+    );
+  }
+
+  adminVorballOrders(): Promise<VorballOrder[]> {
+    return this.call(
+      firstValueFrom(this.http.get<VorballOrder[]>(`${this.base}/admin/vorball/orders`)),
+    );
+  }
+
+  adminVorballStats(): Promise<VorballStats> {
+    return this.call(
+      firstValueFrom(this.http.get<VorballStats>(`${this.base}/admin/vorball/stats`)),
+    );
+  }
+
+  vorballMarkPaid(id: string, method: PaymentMethod): Promise<VorballOrder> {
+    const url = `${this.base}/admin/vorball/orders/${encodeURIComponent(id)}/paid`;
+    return this.call(firstValueFrom(this.http.post<VorballOrder>(url, {}, { params: { method } })));
+  }
+
+  /** The physical cards were handed out at HTL (`false` takes a mis-click back). */
+  vorballPickup(id: string, pickedUp: boolean): Promise<VorballOrder> {
+    const url = `${this.base}/admin/vorball/orders/${encodeURIComponent(id)}/pickup`;
+    return this.call(
+      firstValueFrom(
+        this.http.post<VorballOrder>(url, {}, { params: { pickedUp: String(pickedUp) } }),
+      ),
+    );
+  }
+
+  vorballCancel(id: string): Promise<VorballOrder> {
+    const url = `${this.base}/admin/vorball/orders/${encodeURIComponent(id)}/cancel`;
+    return this.call(firstValueFrom(this.http.post<VorballOrder>(url, {})));
+  }
+
+  presaleTokens(): Promise<PresaleToken[]> {
+    return this.call(
+      firstValueFrom(this.http.get<PresaleToken[]>(`${this.base}/admin/presale/tokens`)),
     );
   }
 

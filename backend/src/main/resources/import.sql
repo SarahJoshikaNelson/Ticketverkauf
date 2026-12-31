@@ -3,8 +3,8 @@
 -- Seed rows use ids below 1000 (seats below 2000); identity columns are restarted above them at the end.
 
 -- Ticket categories: a standard ticket (admission without a seat) and the seat upgrade
-INSERT INTO ticket_category (id, type, name, price, quota) VALUES (1, 'STANDING', 'Standard-Ticket', 25.00, 1104);
-INSERT INTO ticket_category (id, type, name, price, quota) VALUES (2, 'SEATED', 'Sitzplatz-Ticket', 45.00, 802);
+INSERT INTO ticket_category (id, type, name, price, quota) VALUES (1, 'STANDING', 'Standard-Ticket', 28.00, 1200);
+INSERT INTO ticket_category (id, type, name, price, quota) VALUES (2, 'SEATED', 'Sitzplatz', 20.00, 802);
 
 -- Halls and tables from the Palais seat plans (Sitzpläne.pdf, Ballbestuhlung PDFs): 834 seats,
 -- 802 for sale; only rooms with ball tables. table_number is the venue's number (final

@@ -9,6 +9,13 @@ import org.acme.ball.entity.BallTable;
 public class BallTableRepository implements PanacheRepository<BallTable> {
 
     /** Hall names, ordered by their 0-based index. */
+    /** Halls with at least one sellable table (they need a seat price). */
+    public List<String> sellableHallNames() {
+        return getEntityManager()
+            .createQuery("select distinct t.hallName from BallTable t where t.sellable = true", String.class)
+            .getResultList();
+    }
+
     public List<String> hallNames() {
         return getEntityManager()
             .createQuery("select t.hallName from BallTable t group by t.hallIndex, t.hallName order by t.hallIndex",

@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import jakarta.enterprise.context.ApplicationScoped;
+import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.Normalizer;
 import java.util.Locale;
@@ -72,9 +73,20 @@ public class PaymentService {
      * needs no ECI header, which some banking apps cannot read.
      */
     public String epcQrPayload(TicketOrder order) {
-        String amount = "EUR" + order.amount.setScale(2, RoundingMode.HALF_UP).toPlainString();
+        return epcQrPayload(order.amount, purpose(order));
+    }
+
+    /** The same GiroCode for any amount and Verwendungszweck (e.g. Vorball orders). */
+    public String epcQrPayload(BigDecimal total, String purpose) {
+        String amount = "EUR" + total.setScale(2, RoundingMode.HALF_UP).toPlainString();
         return String.join("\n", "BCD", "002", "1", "SCT", config.bic().trim(), truncate(config.recipient(), 70),
-            iban(), amount, "", "", truncate(ascii(purpose(order)), 140));
+            iban(), amount, "", "", truncate(ascii(purpose), 140));
+    }
+
+    /** Bank-transfer details for any amount, reference and Verwendungszweck (e.g. Vorball orders). */
+    public PaymentDto details(BigDecimal amount, String reference, String purpose) {
+        return new PaymentDto(iban(), config.bic(), config.recipient(), amount, reference, purpose,
+            epcQrPayload(amount, purpose));
     }
 
     private String iban() {

@@ -1,7 +1,9 @@
 package org.acme.ball.entity;
 
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -13,6 +15,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.OrderBy;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -120,9 +123,15 @@ public class TicketOrder extends PanacheEntityBase {
     @Column(name = "standing_unit_price", precision = 10, scale = 2)
     public BigDecimal standingUnitPrice;
 
-    /** Price per seat ticket when the order was placed; {@code null} without seats. */
-    @Column(name = "seated_unit_price", precision = 10, scale = 2)
-    public BigDecimal seatedUnitPrice;
+    /** Seat surcharges of all seats (sum of {@link #seatLines}), fixed when the order was placed; 0 without. */
+    @Column(name = "seated_amount", precision = 10, scale = 2)
+    public BigDecimal seatedAmount;
+
+    /** Seats per hall with the surcharge per seat at the time of the order. */
+    @ElementCollection
+    @CollectionTable(name = "ticket_order_seat_line", joinColumns = @JoinColumn(name = "order_id"))
+    @OrderColumn(name = "line_index")
+    public List<SeatLine> seatLines = new ArrayList<>();
 
     /**
      * Standard tickets at the student price (0 or 1, counted in {@link #standingQty}; at most one per
@@ -143,5 +152,17 @@ public class TicketOrder extends PanacheEntityBase {
 
     public boolean hasSeats() {
         return seatedQty > 0;
+    }
+
+    /**
+     * Physical / digital cards of the order: one per admission ticket, the seats attached to them; seats
+     * beyond the tickets get a seat card of their own (no admission).
+     */
+    public int cards() {
+        return Math.max(standingQty, seatedQty);
+    }
+
+    public BigDecimal seatedAmountOrZero() {
+        return seatedAmount == null ? BigDecimal.ZERO : seatedAmount;
     }
 }

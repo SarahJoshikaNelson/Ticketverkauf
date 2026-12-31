@@ -59,7 +59,7 @@ const RESEND_COOLDOWN_SECONDS = 60;
                     <h3>Als Gast fortfahren</h3>
                     <p>
                       Ohne Konto und ohne Passwort – Tickets zum Normalpreis ({{
-                        inventory.data() ? money(inventory.prices().standing) : '€ 25,00'
+                        inventory.data() ? money(inventory.prices().standing) : '€ 28,00'
                       }}).
                     </p>
                     <form class="guest-form" (submit)="submitGuest($event)">
@@ -105,7 +105,7 @@ const RESEND_COOLDOWN_SECONDS = 60;
                     <p>
                       Mit deinem HTL-Leonding-Account anmelden und 1× vergünstigtes Schüler-Ticket
                       um
-                      {{ inventory.data() ? money(inventory.prices().standingStudent) : '€ 23,00' }}
+                      {{ inventory.data() ? money(inventory.prices().standingStudent) : '€ 26,00' }}
                       sichern (sowie Admin-Zugang für das Ballkomitee).
                     </p>
                     <button class="button full" (click)="loginWithKeycloak()" [disabled]="busy()">
