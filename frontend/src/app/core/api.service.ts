@@ -221,9 +221,12 @@ export class ApiService {
     );
   }
 
-  vorballMarkPaid(id: string, method: PaymentMethod): Promise<VorballOrder> {
+  /** Vorball: the bank transfer came in (the only way to pay a Vorball card). */
+  vorballMarkPaid(id: string): Promise<VorballOrder> {
     const url = `${this.base}/admin/vorball/orders/${encodeURIComponent(id)}/paid`;
-    return this.call(firstValueFrom(this.http.post<VorballOrder>(url, {}, { params: { method } })));
+    return this.call(
+      firstValueFrom(this.http.post<VorballOrder>(url, {}, { params: { method: 'transfer' } })),
+    );
   }
 
   /** The physical cards were handed out at HTL (`false` takes a mis-click back). */
@@ -352,7 +355,7 @@ export class ApiService {
     return `${this.base}/orders/${encodeURIComponent(orderId)}/payment-qr${token ? '?t=' + encodeURIComponent(token) : ''}`;
   }
 
-  /** URL of a paid ticket's QR code image, by ticket number (`CARS-0001`). */
+  /** URL of a paid ticket's QR code image, by ticket number (`001001`). */
   ticketQrUrl(orderId: string, ticketNumber: string, token?: string | null): string {
     return `${this.base}/orders/${encodeURIComponent(orderId)}/tickets/${encodeURIComponent(ticketNumber)}/qr${token ? '?t=' + encodeURIComponent(token) : ''}`;
   }

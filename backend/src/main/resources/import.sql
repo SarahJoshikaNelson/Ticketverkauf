@@ -3,7 +3,7 @@
 -- Seed rows use ids below 1000 (seats below 2000); identity columns are restarted above them at the end.
 
 -- Ticket categories: a standard ticket (admission without a seat) and the seat upgrade
-INSERT INTO ticket_category (id, type, name, price, quota) VALUES (1, 'STANDING', 'Standard-Ticket', 28.00, 1200);
+INSERT INTO ticket_category (id, type, name, price, quota) VALUES (1, 'STANDING', 'Standard-Ticket', 28.00, 2000);
 INSERT INTO ticket_category (id, type, name, price, quota) VALUES (2, 'SEATED', 'Sitzplatz', 20.00, 802);
 
 -- Halls and tables from the Palais seat plans (Sitzpläne.pdf, Ballbestuhlung PDFs): 834 seats,
@@ -99,8 +99,8 @@ INSERT INTO ball_table (id, hall_index, hall_name, table_number, label, sellable
 -- Seats: one row per seat of every table for sale, all free
 INSERT INTO seat (id, table_id, seat_number, status, reserved_until, held_by_order_id, version) SELECT ROW_NUMBER() OVER (ORDER BY t.id, r.X), t.id, r.X, 'FREE', NULL, NULL, 0 FROM ball_table t JOIN SYSTEM_RANGE(1, 40) r ON r.X <= t.seats_top + t.seats_right + t.seats_bottom + t.seats_left WHERE t.sellable;
 
--- Ticket numbers CARS-0001… are issued from this counter when an order is paid
-INSERT INTO ticket_counter (id, next_number) VALUES (1, 1);
+-- Ticket numbers (000001…) come from the ticket_counter rows, created on first use with the
+-- range starts from ball.tickets.* (printed cards 000001–001000, digital-only from 001001).
 
 -- Generated ids start above the seed rows
 ALTER TABLE ticket_category ALTER COLUMN id RESTART WITH 1000;

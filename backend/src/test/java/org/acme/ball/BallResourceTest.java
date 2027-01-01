@@ -105,7 +105,7 @@ class BallResourceTest {
         given().get("/api/admin/orders").then().statusCode(200).body("$", hasSize(0));
         given().get("/api/inventory").then()
             .body("standingReserved", equalTo(0))
-            .body("standingCapacity", equalTo(1200))
+            .body("standingCapacity", equalTo(2000))
             .body("occupiedSeats", hasSize(0))
             .body("halls", equalTo(List.of("Bildersaal", "Parksaal", "Festsaalgalerie", "Roter Saal", "Bildersaalgalerie")))
             .body("tables", hasSize(82))
@@ -163,7 +163,7 @@ class BallResourceTest {
         assertEquals(1, invoice.getAttachments().size(), "EPC payment QR code");
 
         given().post("/api/admin/orders/" + id + "/payment").then().statusCode(200)
-            .body("tickets.ticketNumber", contains("CARS-0001", "CARS-0002"))
+            .body("tickets.ticketNumber", contains("001001", "001002"))
             // The standard ticket carries the first seat; the second seat gets a seat card of its own.
             .body("tickets[0].category", equalTo("standing"))
             .body("tickets[0].seatLabel", equalTo("Bildersaal · Tisch 4"))
@@ -172,13 +172,13 @@ class BallResourceTest {
         assertEquals(3, mailsTo(email, 3).size(), "marking paid twice sends one ticket mail");
         Mail ticketMail = mailbox.getMailsSentTo(email).get(2);
         assertEquals("Deine Eintrittskarten – Maturaball HTL Leonding", ticketMail.getSubject());
-        assertTrue(ticketMail.getHtml().contains("CARS-0002"));
+        assertTrue(ticketMail.getHtml().contains("001002"));
         assertTrue(ticketMail.getHtml().contains("Sitzplatzkarte (ohne Eintritt)"));
         assertEquals(2, ticketMail.getAttachments().size(), "one QR code per ticket");
 
-        given().get("/api/orders/" + id + "/tickets/CARS-0001/qr").then().statusCode(200)
+        given().get("/api/orders/" + id + "/tickets/001001/qr").then().statusCode(200)
             .contentType("image/png");
-        given().get("/api/orders/" + id + "/tickets/CARS-0003/qr").then().statusCode(404);
+        given().get("/api/orders/" + id + "/tickets/001003/qr").then().statusCode(404);
     }
 
     // ---- ticket identity ---------------------------------------------------
@@ -204,21 +204,54 @@ class BallResourceTest {
         String second = paid(seated(List.of(table(1, 151, 1)), "zwei@example.invalid"));
 
         given().get("/api/orders/" + first).then()
-            .body("tickets.ticketNumber", contains("CARS-0001", "CARS-0002"))
+            .body("tickets.ticketNumber", contains("001001", "001002"))
             .body("tickets[0].category", equalTo("standing"))
             .body("tickets[0].printedTicket", equalTo(false));
         given().get("/api/orders/" + second).then()
-            .body("tickets.ticketNumber", contains("CARS-0003"))
+            .body("tickets.ticketNumber", contains("001003"))
             .body("tickets[0].seatLabel", equalTo("Parksaal · Tisch 151"));
 
-        String token = scannedToken(first, "CARS-0001");
+        String token = scannedToken(first, "001001");
         assertTrue(token.matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}"), token);
-        assertTrue(!token.contains("CARS"), "QR code holds only the random token");
-        org.junit.jupiter.api.Assertions.assertNotEquals(token, scannedToken(first, "CARS-0002"));
+        org.junit.jupiter.api.Assertions.assertNotEquals(token, scannedToken(first, "001002"));
         given().get("/api/orders/" + first).then().body(org.hamcrest.Matchers.not(
             org.hamcrest.Matchers.containsString(token)));
         // A ticket of another order is not served under this order.
-        given().get("/api/orders/" + first + "/tickets/CARS-0003/qr").then().statusCode(404);
+        given().get("/api/orders/" + first + "/tickets/001003/qr").then().statusCode(404);
+    }
+
+    @Test
+    void printedOrdersUseThePrintedNumberRangeAndDigitalOrdersStartAboveIt() {
+        Map<String, Object> printed = new java.util.HashMap<>(standing(2, "druck@example.invalid"));
+        printed.put("printed", true);
+        String digital = paid(standing(1, "digital@example.invalid"));
+        String card = paid(printed);
+        Map<String, Object> printed2 = new java.util.HashMap<>(standing(1, "druck2@example.invalid"));
+        printed2.put("printed", true);
+        String card2 = paid(printed2);
+
+        given().get("/api/orders/" + digital).then().body("tickets.ticketNumber", contains("001001"));
+        given().get("/api/orders/" + card).then()
+            .body("tickets.ticketNumber", contains("000001", "000002"))
+            .body("tickets[0].printedTicket", equalTo(true));
+        given().get("/api/orders/" + card2).then().body("tickets.ticketNumber", contains("000003"));
+    }
+
+    @Test
+    void thePrintedRangeCannotBeOversoldByUnpaidOrders() {
+        // 1000 numbers for printed cards: 100 open orders of 10 fill the range before anything is paid.
+        for (int i = 0; i < 100; i++) {
+            Map<String, Object> body = new java.util.HashMap<>(standing(10, "voll" + i + "@example.invalid"));
+            body.put("printed", true);
+            given().contentType(ContentType.JSON).body(body).post("/api/orders").then().statusCode(201);
+        }
+        Map<String, Object> one = new java.util.HashMap<>(standing(1, "zuviel@example.invalid"));
+        one.put("printed", true);
+        given().contentType(ContentType.JSON).body(one).post("/api/orders").then().statusCode(409)
+            .body("code", equalTo("PRINTED_SOLD_OUT"));
+        // Digital-only tickets are not affected.
+        given().contentType(ContentType.JSON).body(standing(1, "digital@example.invalid")).post("/api/orders")
+            .then().statusCode(201);
     }
 
     @Test
@@ -285,6 +318,32 @@ class BallResourceTest {
             .body("status", equalTo("paid")).body("paymentMethod", equalTo("cash"))
             .body("paidAt", org.hamcrest.Matchers.notNullValue());
         assertTrue(mailsTo(email, 3).get(2).getHtml().contains("abholen"));
+    }
+
+    @Test
+    void committeeOrdersGetTheirTicketsByMailButCountAsZeroRevenue() throws InterruptedException {
+        String email = "komitee@example.invalid";
+        String committee = confirmed(standing(2, email));
+        String paid = confirmed(standing(1, "zahler@example.invalid"));
+        given().post("/api/admin/orders/" + paid + "/payment").then().statusCode(200);
+
+        given().queryParam("method", "committee").post("/api/admin/orders/" + committee + "/payment").then()
+            .statusCode(200).body("status", equalTo("paid")).body("paymentMethod", equalTo("committee"))
+            .body("tickets", hasSize(2));
+        Mail tickets = mailsTo(email, 3).get(2);
+        assertTrue(tickets.getHtml().contains("Komitee"), "committee badge");
+        assertTrue(tickets.getHtml().contains("gratis"));
+        assertTrue(!tickets.getHtml().contains("Deine Zahlung über"), "no payment wording");
+
+        // Only the paying order counts as revenue; the committee tickets still count as paid tickets.
+        given().get("/api/admin/stats").then().statusCode(200)
+            .body("paidRevenue", euros(28)).body("ordersPaid", equalTo(2))
+            .body("categories[0].paid", equalTo(3)).body("categories[0].paidRevenue", euros(28))
+            .body("committee.orders", equalTo(1)).body("committee.tickets", equalTo(2))
+            .body("committee.seats", equalTo(0));
+
+        given().queryParam("method", "irgendwas").post("/api/admin/orders/" + confirmed(standing(1, "x@example.invalid"))
+            + "/payment").then().statusCode(400).body("code", equalTo("INVALID_PAYMENT_METHOD"));
     }
 
     @Test
@@ -371,9 +430,10 @@ class BallResourceTest {
             .body("categories.type", equalTo(List.of("standing", "seated")))
             .body("categories[0].name", equalTo("Standard-Ticket"))
             .body("categories[0].unitPrice", euros(28))
-            .body("categories[0].capacity", equalTo(1200))
+            .body("categories[0].capacity", equalTo(2000))
             .body("categories[0].paid", equalTo(2)).body("categories[0].awaitingPayment", equalTo(1))
-            .body("categories[0].unconfirmed", equalTo(1)).body("categories[0].free", equalTo(1196))
+            .body("categories[0].unconfirmed", equalTo(1)).body("categories[0].free", equalTo(1996))
+            .body("plannedTickets", equalTo(1800))
             .body("categories[0].paidRevenue", euros(56)).body("categories[0].pendingRevenue", euros(28))
             .body("categories[1].unitPrice", euros(20))
             .body("categories[1].capacity", equalTo(802))
@@ -490,11 +550,11 @@ class BallResourceTest {
         order(standing(11, "zuviel@example.invalid")).statusCode(400).body("code", equalTo("INVALID_QUANTITY"));
         order(seated(List.of(table(0, 1, 1)), "ungueltig@example.invalid")).statusCode(400);
         order(seated(List.of(table(1, 153, 1), table(1, 153, 1)), "doppelt@example.invalid")).statusCode(400);
-        // 1200 admission tickets in total; seat buyers need one of them too.
-        for (int i = 0; i < 119; i++) {
+        // 2000 admission tickets in total; seat buyers need one of them too.
+        for (int i = 0; i < 199; i++) {
             order(standing(10, "voll" + i + "@example.invalid")).statusCode(201);
         }
-        // 1190 of 1200 reserved: 10 left, 9 of them with seats.
+        // 1990 of 2000 reserved: 10 left, 9 of them with seats.
         order(mixed(10, List.of(table(0, 2, 9)), "rest@example.invalid")).statusCode(201);
         order(standing(1, "rest@example.invalid")).statusCode(409).body("code", equalTo("STANDING_UNAVAILABLE"));
         // Seats are still free, but without an admission ticket nobody can book them any more.

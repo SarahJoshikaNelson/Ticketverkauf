@@ -154,10 +154,10 @@ import { IconDirective } from '../layout/icon.directive';
           <div class="notice vorball-notice">
             <svg ballIcon="ticket"></svg
             ><span
-              ><strong>{{ pickupShort }}</strong> Sobald deine Zahlung da ist, bekommst du eine
-              E-Mail und kannst deine Karten an der HTL abholen. Bitte bring die Reservierungsnummer
-              mit.</span
-            >
+              ><strong>{{ pickupShort }}</strong>
+              Sobald deine Überweisung da ist, bekommst du eine E-Mail und kannst deine Karten an
+              der HTL abholen. Bitte bring die Reservierungsnummer mit.
+            </span>
           </div>
           <button class="button light" (click)="vorball.newOrder()">
             Weitere Karten reservieren
@@ -306,7 +306,7 @@ import { IconDirective } from '../layout/icon.directive';
               }}
             </button>
             <p>
-              <svg ballIcon="wallet"></svg> Bezahlung per Überweisung innerhalb von
+              <svg ballIcon="wallet"></svg> Bezahlung nur per Überweisung, innerhalb von
               {{ vorball.availability()?.paymentDeadlineDays ?? 7 }} Tagen.
             </p>
             <p><svg ballIcon="ticket"></svg> {{ pickupShort }}</p>

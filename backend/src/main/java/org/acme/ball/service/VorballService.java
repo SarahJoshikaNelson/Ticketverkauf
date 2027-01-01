@@ -31,6 +31,8 @@ import org.acme.ball.repository.VorballOrderRepository;
  * Vorball-Ticket ({@code capacity-event}, default 1000) and Empire-Saison-Ticket ({@code capacity-season},
  * default 500). Placing an order row-locks the Vorball stock row first, so counting and inserting are one
  * atomic step and nothing is oversold. Prices are always computed here from {@code ball.vorball.*}.
+ * Payment is by bank transfer only: the committee matches the transfer (Verwendungszweck = name +
+ * reference code) and marks the order paid.
  * Lifecycle: AWAITING_PAYMENT → PAID (→ picked up), or CANCELLED (frees the cards).
  */
 @ApplicationScoped
@@ -201,7 +203,7 @@ public class VorballService {
         return orders.search(query, parseStatus(status)).stream().map(this::toDto).toList();
     }
 
-    /** Records the payment ({@code transfer} or {@code cash}) and e-mails "Karte abholbereit". */
+    /** Records the incoming bank transfer and e-mails "Karte abholbereit". */
     @Transactional
     public VorballOrderDto markPaid(String code, PaymentMethod method) {
         VorballOrder order = locked(code);

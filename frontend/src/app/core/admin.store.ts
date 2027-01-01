@@ -1,7 +1,7 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { AuthService } from './auth.service';
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from './api.service';
-import { adminStats, filterOrders, ordersCsv } from './format';
+import { adminStats, filterOrders, ordersCsv, vorballCsv } from './format';
 import { InventoryStore } from './inventory.store';
 import {
   AdminStats,
@@ -61,14 +61,22 @@ export class AdminStore {
     const q = this.vorballSearch().trim().toLowerCase();
     const view = this.vorballFilter();
     return this.vorballOrders().filter((o) => {
-      if (view === 'pickup' && !(o.status === 'paid' && !o.pickedUp)) return false;
-      if (view !== 'all' && view !== 'pickup' && o.status !== view) return false;
+      if (!inVorballView(o, view)) return false;
       if (!q) return true;
-      return [o.id, o.email, `${o.firstName} ${o.lastName}`].some((v) =>
-        v.toLowerCase().includes(q),
-      );
+      // Name, e-mail, reference code or the whole Verwendungszweck as on the bank statement.
+      return [
+        o.id,
+        o.email,
+        `${o.firstName} ${o.lastName}`,
+        `${o.firstName} ${o.lastName} ${o.id}`,
+      ].some((v) => v.toLowerCase().includes(q));
     });
   });
+
+  /** Orders in one Vorball list view (the counts on the status pills). */
+  vorballViewCount(view: VorballView): number {
+    return this.vorballOrders().filter((o) => inVorballView(o, view)).length;
+  }
 
   constructor() {
     effect(() => {
@@ -123,10 +131,11 @@ export class AdminStore {
     }
   }
 
-  vorballMarkPaid(id: string, method: PaymentMethod): Promise<boolean> {
+  /** The bank transfer came in (the Vorball has no other way to pay). */
+  vorballMarkPaid(id: string): Promise<boolean> {
     return this.mutateVorball(
-      () => this.api.vorballMarkPaid(id, method),
-      'Zahlung erfasst. Die „Karte abholbereit“-E-Mail wurde verschickt.',
+      () => this.api.vorballMarkPaid(id),
+      'Überweisung erfasst. Die „Karte abholbereit“-E-Mail wurde verschickt.',
     );
   }
 
@@ -277,18 +286,26 @@ export class AdminStore {
   /** Exports the current search/filter result. */
   exportCsv(): void {
     const orders = this.filtered();
-    const blob = new Blob([ordersCsv(orders, this.inventory.halls())], {
-      type: 'text/csv;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `maturaball-buchungen-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    download(
+      ordersCsv(orders, this.inventory.halls()),
+      `maturaball-buchungen-${new Date().toISOString().slice(0, 10)}.csv`,
+    );
     this.toast.show(`${orders.length} Buchungen als CSV exportiert.`);
+  }
+
+  /** Werkzeuge: every Vorball order, freshly loaded, as CSV. */
+  async exportAllVorballCsv(): Promise<void> {
+    if (await this.loadVorball()) this.exportVorballCsv(true);
+  }
+
+  /** The Vorball list as CSV; `all` ignores the list's search and filter (Werkzeuge). */
+  exportVorballCsv(all = false): void {
+    const orders = all ? this.vorballOrders() : this.vorballFiltered();
+    download(
+      vorballCsv(orders),
+      `vorball-bestellungen-${new Date().toISOString().slice(0, 10)}.csv`,
+    );
+    this.toast.show(`${orders.length} Vorball-Bestellungen als CSV exportiert.`);
   }
 
   private async mutate(call: () => Promise<Order>, success: string): Promise<boolean> {
@@ -308,4 +325,21 @@ export class AdminStore {
       this.busy.set(false);
     }
   }
+}
+
+function inVorballView(o: VorballOrder, view: VorballView): boolean {
+  if (view === 'all') return true;
+  if (view === 'pickup') return o.status === 'paid' && !o.pickedUp;
+  return o.status === view;
+}
+
+function download(csv: string, filename: string): void {
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

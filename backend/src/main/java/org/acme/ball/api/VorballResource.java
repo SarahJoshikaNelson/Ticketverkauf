@@ -15,7 +15,6 @@ import org.jboss.resteasy.reactive.ResponseStatus;
 public class VorballResource {
 
     private final VorballService vorball;
-
     public VorballResource(VorballService vorball) {
         this.vorball = vorball;
     }

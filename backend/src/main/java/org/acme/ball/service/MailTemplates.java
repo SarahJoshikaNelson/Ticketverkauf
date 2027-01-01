@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.PaymentDto;
+import org.acme.ball.entity.PaymentMethod;
 import org.acme.ball.entity.Ticket;
 import org.acme.ball.entity.SeatLine;
 import org.acme.ball.entity.TicketOrder;
@@ -186,14 +187,23 @@ public class MailTemplates {
         List<Ticket> list = tickets.issued(order);
         List<InlineImage> images = new ArrayList<>();
         int n = list.size();
+        // Committee tickets are free: no "payment received" wording.
+        boolean committee = order.paymentMethod == PaymentMethod.COMMITTEE;
+        String here = "Hier " + (n == 1 ? "ist dein Ticket" : "sind deine " + n + " Tickets");
+        String received = committee
+            ? "Als Teil des Ballkomitees bekommst du " + (n == 1 ? "dein Ticket" : "deine Tickets") + " gratis – danke "
+                + "für deinen Einsatz! "
+            : null;
 
         StringBuilder intro = new StringBuilder()
             .append(AUTO_TABLE).append("><tr><td>")
-            .append(pill("Bezahlt", "#ECF8EF", "#1E6B34", "#CDEBD5")).append("</td></tr></table>")
+            .append(committee ? pill("Komitee", "#ECF8EF", "#1E6B34", "#CDEBD5")
+                : pill("Bezahlt", "#ECF8EF", "#1E6B34", "#CDEBD5")).append("</td></tr></table>")
             .append("<div style=\"height:14px\"></div>")
             .append(h1("Du bist dabei, " + esc(order.name) + "."))
-            .append(p("Deine Zahlung über <b style=\"color:" + INK + ";" + NUM + "\">" + money(order.amount)
-                + "</b> ist eingegangen – danke! Hier " + (n == 1 ? "ist dein Ticket" : "sind deine " + n + " Tickets")
+            .append(p((committee ? esc(received) + here
+                : "Deine Zahlung über <b style=\"color:" + INK + ";" + NUM + "\">" + money(order.amount)
+                    + "</b> ist eingegangen – danke! " + here)
                 + ". Zeig beim Einlass einfach den QR-Code vor, am Handy oder ausgedruckt."))
             .append(muted("Bestellung " + esc(order.code) + " · " + esc(ticketSummary(order)), "0"));
         if (order.printed) {
@@ -206,7 +216,8 @@ public class MailTemplates {
         cards.add(card(intro.toString()));
 
         StringBuilder text = new StringBuilder("Du bist dabei, " + order.name + ".\n\n"
-            + "Deine Zahlung über " + money(order.amount) + " ist eingegangen – danke! Zeig beim Einlass\n"
+            + (committee ? received + "\n" : "Deine Zahlung über " + money(order.amount) + " ist eingegangen – danke! ")
+            + "Zeig beim Einlass\n"
             + "einfach den QR-Code vor (die QR-Codes findest du in der HTML-Ansicht dieser E-Mail).\n\n")
             .append(kvText("Bestellnummer", order.code))
             .append(kvText("Tickets", ticketSummary(order)));
@@ -242,8 +253,8 @@ public class MailTemplates {
 
         return new Content(TICKETS_SUBJECT,
             layout("Deine Ball-Tickets",
-                "Zahlung eingegangen – hier " + (n == 1 ? "ist dein Ticket" : "sind deine " + n + " Tickets")
-                    + " mit QR-Code.", cards),
+                (committee ? "Komitee-Ticket – hier " : "Zahlung eingegangen – hier ")
+                    + (n == 1 ? "ist dein Ticket" : "sind deine " + n + " Tickets") + " mit QR-Code.", cards),
             text.toString(), images);
     }
 
@@ -422,8 +433,7 @@ public class MailTemplates {
 
     public Content presaleInvite(String token) {
         String link = presaleLink(token);
-        String html = card(badge()
-            + h1("Dein Presale ist da.")
+        String html = card(h1("Dein Presale ist da.")
             + p("Als Maturantin oder Maturant kannst du dir deine Tickets und Sitzplätze für den Maturaball "
                 + "schon jetzt sichern – bevor der allgemeine Verkauf startet.")
             + button(link, "Jetzt Tickets sichern")

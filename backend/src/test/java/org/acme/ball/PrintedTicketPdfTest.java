@@ -121,7 +121,6 @@ class PrintedTicketPdfTest {
         try (PDDocument pdf = Loader.loadPDF(res.asByteArray())) {
             assertEquals(4, pdf.getNumberOfPages(), "exactly one page per printed ticket");
             PDFTextStripper text = new PDFTextStripper();
-            List<String> orderedIds = first.compareTo(seats) < 0 ? List.of(first, seats) : List.of(seats, first);
             for (int p = 1; p <= 4; p++) {
                 text.setStartPage(p);
                 text.setEndPage(p);
@@ -130,10 +129,13 @@ class PrintedTicketPdfTest {
                 assertTrue(!page.contains("Storniert") && !page.contains("Nur Digital") && !page.contains("Noch Offen"),
                     page);
             }
-            // Ordered by booking number, then ticket number: the cards of one order stay together.
-            text.setStartPage(1);
-            text.setEndPage(1);
-            assertTrue(text.getText(pdf).contains(orderedIds.getFirst()));
+            // Ordered by ticket number, like the print shop's cards: 000001 … 000004 (Jörg first, he paid first).
+            assertEquals(List.of("000001", "000002", "000003", "000004"), numbers);
+            for (int p = 1; p <= 4; p++) {
+                text.setStartPage(p);
+                text.setEndPage(p);
+                assertTrue(text.getText(pdf).contains(numbers.get(p - 1)), "page " + p);
+            }
 
             for (int p = 0; p < 4; p++) {
                 text.setStartPage(p + 1);
@@ -158,7 +160,7 @@ class PrintedTicketPdfTest {
             text.setEndPage(4);
             String all = text.getText(pdf);
             assertTrue(all.contains("Sitzplatzkarte (ohne Eintritt)"), "the second seat of Zoë's order");
-            assertTrue(!all.contains("CARS-") || numbers.stream().allMatch(all::contains));
+            assertTrue(numbers.stream().allMatch(all::contains));
         }
     }
 }

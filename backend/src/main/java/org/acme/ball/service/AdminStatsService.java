@@ -8,6 +8,7 @@ import java.util.List;
 import org.acme.ball.config.BallConfig;
 import org.acme.ball.dto.AdminStatsDto;
 import org.acme.ball.entity.OrderStatus;
+import org.acme.ball.entity.PaymentMethod;
 import org.acme.ball.entity.TicketCategory;
 import org.acme.ball.entity.TicketOrder;
 import org.acme.ball.entity.TicketType;
@@ -40,7 +41,24 @@ public class AdminStatsService {
             count(all, OrderStatus.PAID), count(all, OrderStatus.PAYMENT), count(all, OrderStatus.EMAIL),
             count(all, OrderStatus.CANCELLED),
             List.of(category(all, TicketType.STANDING), category(all, TicketType.SEATED)),
-            printed(all));
+            printed(all), config.tickets().plannedMax(), committee(all));
+    }
+
+    /** Committee orders: marked paid without any money; their tickets count as sold, at 0 €. */
+    private static AdminStatsDto.Committee committee(List<TicketOrder> all) {
+        int orders = 0, tickets = 0, seats = 0;
+        for (TicketOrder o : all) {
+            if (isCommittee(o)) {
+                orders++;
+                tickets += o.standingQty;
+                seats += o.seatedQty;
+            }
+        }
+        return new AdminStatsDto.Committee(orders, tickets, seats);
+    }
+
+    private static boolean isCommittee(TicketOrder o) {
+        return o.status == OrderStatus.PAID && o.paymentMethod == PaymentMethod.COMMITTEE;
     }
 
     private AdminStatsDto.Category category(List<TicketOrder> all, TicketType type) {
@@ -66,7 +84,9 @@ public class AdminStatsService {
             tickets += o.cards();
             if (o.status == OrderStatus.PAID) {
                 paidTickets += o.cards();
-                paid = paid.add(o.printFee);
+                if (!isCommittee(o)) {
+                    paid = paid.add(o.printFee);
+                }
             } else if (o.status == OrderStatus.PAYMENT) {
                 pending = pending.add(o.printFee);
             }
@@ -75,7 +95,8 @@ public class AdminStatsService {
     }
 
     private static BigDecimal sum(List<TicketOrder> all, OrderStatus status) {
-        return eur(all.stream().filter(o -> o.status == status).map(o -> o.amount).reduce(BigDecimal.ZERO, BigDecimal::add));
+        return eur(all.stream().filter(o -> o.status == status && !isCommittee(o)).map(o -> o.amount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add));
     }
 
     private static int count(List<TicketOrder> all, OrderStatus status) {
@@ -91,7 +112,7 @@ public class AdminStatsService {
     private static BigDecimal revenue(List<TicketOrder> all, TicketType type, OrderStatus status) {
         BigDecimal total = BigDecimal.ZERO;
         for (TicketOrder o : all) {
-            if (o.status != status) {
+            if (o.status != status || isCommittee(o)) {
                 continue;
             }
             if (type == TicketType.SEATED) {

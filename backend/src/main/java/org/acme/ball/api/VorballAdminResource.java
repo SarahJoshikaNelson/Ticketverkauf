@@ -10,6 +10,7 @@ import java.util.List;
 import org.acme.ball.dto.VorballOrderDto;
 import org.acme.ball.dto.VorballStatsDto;
 import org.acme.ball.entity.PaymentMethod;
+import org.acme.ball.service.ApiException;
 import org.acme.ball.service.VorballService;
 
 /** Vorball orders for the committee (admins only, like all of {@code /api/admin/*}). */
@@ -18,7 +19,6 @@ import org.acme.ball.service.VorballService;
 public class VorballAdminResource {
 
     private final VorballService vorball;
-
     public VorballAdminResource(VorballService vorball) {
         this.vorball = vorball;
     }
@@ -36,11 +36,18 @@ public class VorballAdminResource {
         return vorball.stats();
     }
 
-    /** {@code ?method=transfer|cash} (default transfer); e-mails "Zahlung erhalten – Karte abholbereit". */
+    /**
+     * The transfer came in (the Vorball is paid by bank transfer only; {@code ?method=} may be omitted or
+     * {@code transfer}); e-mails "Zahlung erhalten – Karte abholbereit".
+     */
     @POST
     @Path("/orders/{id}/paid")
     public VorballOrderDto markPaid(@PathParam("id") String id, @QueryParam("method") String method) {
-        return vorball.markPaid(id, PaymentMethod.parse(method));
+        if (method != null && !method.isBlank() && !method.strip().equalsIgnoreCase("transfer")) {
+            throw ApiException.badRequest("INVALID_PAYMENT_METHOD",
+                "Vorball-Karten werden nur per Überweisung bezahlt.");
+        }
+        return vorball.markPaid(id, PaymentMethod.TRANSFER);
     }
 
     /** {@code ?pickedUp=false} takes a mis-click back; default {@code true}. */

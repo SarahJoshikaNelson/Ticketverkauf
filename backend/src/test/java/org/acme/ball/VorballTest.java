@@ -7,6 +7,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -205,6 +206,22 @@ class VorballTest {
     }
 
     @Test
+    void vorballIsPaidByBankTransferOnly() {
+        String id = order(body("v@example.invalid", 1, 0)).statusCode(201)
+            .body("payment.purpose", startsWith("Vera Vorball VORBALL-")).extract().path("id");
+        String path = "/api/admin/vorball/orders/" + id + "/paid";
+        for (String method : new String[] {"cash", "committee", "free"}) {
+            given().header("Authorization", admin()).post(path + "?method=" + method)
+                .then().statusCode(400).body("code", equalTo("INVALID_PAYMENT_METHOD"));
+        }
+        given().header("Authorization", admin()).post(path + "?method=transfer").then().statusCode(200)
+            .body("status", equalTo("paid")).body("paymentMethod", equalTo("transfer"));
+        // The gratis links for the Maturanten are gone.
+        given().header("Authorization", admin()).get("/api/admin/vorball/invites").then().statusCode(404);
+        given().get("/api/vorball/gratis/validate?token=x").then().statusCode(404);
+    }
+
+    @Test
     void paidAndPickedUpTransitions() {
         String id = order(body("abholer@example.invalid", 1, 2)).statusCode(201).extract().path("id");
         String path = "/api/admin/vorball/orders/" + id;
@@ -260,6 +277,9 @@ class VorballTest {
         given().header("Authorization", admin()).get("/api/admin/vorball/orders?q=ANNA@").then().body("", hasSize(1));
         given().header("Authorization", admin()).get("/api/admin/vorball/orders?q=" + benId.toLowerCase()).then()
             .body("", hasSize(1));
+        // The Verwendungszweck as it appears on the bank statement.
+        given().header("Authorization", admin()).get("/api/admin/vorball/orders?q=Ben Bauer " + benId).then()
+            .body("", hasSize(1)).body("[0].id", equalTo(benId));
         given().header("Authorization", admin()).get("/api/admin/vorball/orders?status=paid").then().body("", hasSize(0));
         // The Maturaball's admin list and stats stay untouched.
         given().header("Authorization", admin()).get("/api/admin/orders").then().body("", hasSize(0));

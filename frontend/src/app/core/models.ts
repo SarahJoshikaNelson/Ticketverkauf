@@ -1,7 +1,11 @@
 export type TicketType = 'standing' | 'seated';
 export type OrderStatus = 'email' | 'payment' | 'paid' | 'cancelled';
 export type BookingMode = 'guest' | 'student';
-export type PaymentMethod = 'transfer' | 'cash';
+/**
+ * `committee`: Maturaball committee, nothing paid (tickets are still mailed, 0 € revenue).
+ * The Vorball only uses `transfer`.
+ */
+export type PaymentMethod = 'transfer' | 'cash' | 'committee';
 
 /** A seat assigned by the server. `hall` is 0-based, `table` is the venue's table number. */
 export interface Seat {
@@ -63,7 +67,7 @@ export interface Order {
  * `orders/<order>/tickets/<ticketNumber>/qr` and contains only a random token, never the number.
  */
 export interface Ticket {
-  /** Readable consecutive number (`CARS-0001`…), also on the printed ball card. */
+  /** Six-digit number: printed cards `000001`… (like the print shop's cards), digital-only from `001001`. */
   ticketNumber: string;
   category: TicketType;
   seat?: Seat;
@@ -159,6 +163,10 @@ export interface AdminStats {
     paidRevenue: number;
     pendingRevenue: number;
   };
+  /** Planned admission tickets (`TICKET_PLANNED_MAX`); the overview warns above it. */
+  plannedTickets: number;
+  /** Orders marked paid as "Komitee": their tickets count as paid, at 0 €. */
+  committee: { orders: number; tickets: number; seats: number };
 }
 
 export interface AdminCategoryStats {

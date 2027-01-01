@@ -2,7 +2,7 @@ import { Component, afterNextRender, computed, inject, input, signal } from '@an
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { BookingStore } from '../core/booking.store';
-import { dateOnly, money, ticketSummary } from '../core/format';
+import { dateOnly, isFree, money, ticketSummary } from '../core/format';
 import { InventoryStore } from '../core/inventory.store';
 import { ModalService } from '../core/modal.service';
 import { Order } from '../core/models';
@@ -101,7 +101,7 @@ import { StatusBadgeComponent } from './status-badge.component';
           @for (o of visible()!; track o.id) {
             <article class="order-card">
               <div>
-                <span ballStatusBadge [status]="o.status"></span>
+                <span ballStatusBadge [status]="o.status" [method]="o.paymentMethod"></span>
                 <h2>{{ ticketSummary(o) }}</h2>
                 @if (o.printed) {
                   <p>inkl. gedruckter Ballkarten zum Abholen</p>
@@ -132,7 +132,7 @@ import { StatusBadgeComponent } from './status-badge.component';
               </div>
               <div>
                 <p>
-                  <strong>{{ money(o.amount) }}</strong>
+                  <strong>{{ isFree(o) ? 'Gratis' : money(o.amount) }}</strong>
                 </p>
                 <a
                   class="button compact"
@@ -203,6 +203,7 @@ export class AccountPage {
   readonly ready = computed(() => this.inventory.data() !== null);
   readonly firstName = computed(() => (this.user()?.name ?? '').split(' ')[0]);
   readonly money = money;
+  readonly isFree = isFree;
   readonly ticketSummary = ticketSummary;
   readonly dateOnly = dateOnly;
 

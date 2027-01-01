@@ -60,7 +60,9 @@ export const presale: ResolveFn<boolean> = async (route: ActivatedRouteSnapshot)
   return true;
 };
 
-/** Vorball am Empire: its own stock and prices (independent of the Maturaball inventory). */
+/**
+ * Vorball am Empire: its own stock and prices (independent of the Maturaball inventory).
+ */
 const vorball: ResolveFn<boolean> = () => inject(VorballStore).load();
 
 const adminOrders: ResolveFn<boolean> = () => inject(AdminStore).load();

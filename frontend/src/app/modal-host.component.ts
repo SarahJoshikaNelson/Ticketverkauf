@@ -13,7 +13,14 @@ import { Router } from '@angular/router';
 import { AdminStore } from './core/admin.store';
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from './core/api.service';
 import { BookingStore } from './core/booking.store';
-import { dateTime, money, paymentMethodText, ticketSummary, typeLabel } from './core/format';
+import {
+  dateTime,
+  isFree,
+  money,
+  paymentMethodText,
+  ticketSummary,
+  typeLabel,
+} from './core/format';
 import { InventoryStore } from './core/inventory.store';
 import { ModalService } from './core/modal.service';
 import { PaymentMethod } from './core/models';
@@ -246,7 +253,7 @@ const RESEND_COOLDOWN_SECONDS = 60;
               @if (adminOrder(); as o) {
                 <span class="eyebrow">Finanzteam · Bestellung</span>
                 <h2 id="modal-title">{{ o.id }}</h2>
-                <span ballStatusBadge [status]="o.status"></span>
+                <span ballStatusBadge [status]="o.status" [method]="o.paymentMethod"></span>
                 <dl class="review-list">
                   <dt>Name / E-Mail</dt>
                   <dd>{{ o.name }}<br />{{ o.email }}</dd>
@@ -262,15 +269,20 @@ const RESEND_COOLDOWN_SECONDS = 60;
                   </dd>
                   <dt>Gesamtbetrag</dt>
                   <dd>
-                    <strong>{{ money(o.amount) }}</strong>
-                    @if (o.printed) {
-                      · inkl. gedruckter Ballkarten
+                    @if (isFree(o)) {
+                      <strong>{{ money(0) }} – gratis, nicht bezahlt</strong> (Komitee-Ticket ·
+                      regulär {{ money(o.amount) }})
+                    } @else {
+                      <strong>{{ money(o.amount) }}</strong>
+                      @if (o.printed) {
+                        · inkl. gedruckter Ballkarten
+                      }
                     }
                   </dd>
                   <dt>Bestellt</dt>
                   <dd>{{ dateTime(o.created) }}</dd>
                   @if (o.paidAt) {
-                    <dt>Bezahlt</dt>
+                    <dt>{{ isFree(o) ? 'Freigegeben (gratis)' : 'Bezahlt' }}</dt>
                     <dd>
                       {{ dateTime(o.paidAt) }}
                       @if (o.paymentMethod) {
@@ -375,6 +387,18 @@ const RESEND_COOLDOWN_SECONDS = 60;
                 >
                   Bar bezahlt
                 </button>
+                <button
+                  class="button light full"
+                  style="margin-top:10px"
+                  (click)="markPaid(o.id, 'committee')"
+                  [disabled]="admin.busy()"
+                >
+                  Komitee (gratis)
+                </button>
+                <p class="small muted">
+                  Komitee: Es wird nichts bezahlt, die Tickets kommen trotzdem per E-Mail. Zählt mit
+                  0 € in den Einnahmen.
+                </p>
               }
             }
             @case ('cancel-confirm') {
@@ -389,6 +413,60 @@ const RESEND_COOLDOWN_SECONDS = 60;
                   }
                 </p>
                 <button class="button full" (click)="cancel(o.id)" [disabled]="admin.busy()">
+                  Ja, stornieren
+                </button>
+              }
+            }
+            @case ('vorball-pay-confirm') {
+              @if (vorballOrder(); as o) {
+                <span class="eyebrow">Vorball · Zahlungsabgleich</span>
+                <h2 id="modal-title">Überweisung eingegangen?</h2>
+                <p>
+                  Bitte am Kontoauszug prüfen: <strong>{{ money(o.totalAmount) }}</strong> mit dem
+                  Verwendungszweck <strong class="mono">{{ o.payment?.purpose ?? o.id }}</strong>.
+                </p>
+                <dl class="review-list">
+                  <dt>Name / E-Mail</dt>
+                  <dd>{{ o.firstName }} {{ o.lastName }}<br />{{ o.email }}</dd>
+                  <dt>Karten</dt>
+                  <dd>{{ vorballCards(o) }}</dd>
+                  <dt>Betrag</dt>
+                  <dd>
+                    <strong>{{ money(o.totalAmount) }}</strong>
+                  </dd>
+                  <dt>Bestellt</dt>
+                  <dd>{{ dateTime(o.createdAt) }}</dd>
+                </dl>
+                <p class="small muted">
+                  Danach bekommt <strong>{{ o.email }}</strong> die E-Mail „Zahlung erhalten – Karte
+                  abholbereit an der HTL“. Vorball-Karten werden nur per Überweisung bezahlt.
+                </p>
+                <button
+                  class="button full"
+                  (click)="vorballMarkPaid(o.id)"
+                  [disabled]="admin.vorballBusy()"
+                >
+                  Ja, Überweisung ist eingegangen
+                </button>
+              }
+            }
+            @case ('vorball-cancel-confirm') {
+              @if (vorballOrder(); as o) {
+                <span class="eyebrow">Vorball · Reservierung aufheben</span>
+                <h2 id="modal-title">Vorball-Bestellung stornieren?</h2>
+                <p>
+                  Die Bestellung <strong class="mono">{{ o.id }}</strong> von
+                  <strong>{{ o.firstName }} {{ o.lastName }}</strong> ({{ vorballCards(o) }}) wird
+                  storniert, die Karten sind wieder frei.
+                  @if (o.status === 'paid') {
+                    Eine Rücküberweisung wird hier nicht ausgeführt.
+                  }
+                </p>
+                <button
+                  class="button full"
+                  (click)="vorballCancel(o.id)"
+                  [disabled]="admin.vorballBusy()"
+                >
                   Ja, stornieren
                 </button>
               }
@@ -437,6 +515,7 @@ export class ModalHostComponent {
   readonly ticketSummary = ticketSummary;
   readonly dateTime = dateTime;
   readonly paymentMethodText = paymentMethodText;
+  readonly isFree = isFree;
 
   // Typed views of the current dialog's payload.
   readonly legalTab = computed(() => {
@@ -457,6 +536,10 @@ export class ModalHostComponent {
   readonly adminOrder = computed(() => {
     const s = this.modal.state();
     return s && 'id' in s ? this.admin.orders().find((o) => o.id === s.id) : undefined;
+  });
+  readonly vorballOrder = computed(() => {
+    const s = this.modal.state();
+    return s && 'id' in s ? this.admin.vorballOrders().find((o) => o.id === s.id) : undefined;
   });
 
   constructor() {
@@ -623,6 +706,24 @@ export class ModalHostComponent {
 
   async cancel(id: string): Promise<void> {
     if (await this.admin.cancel(id)) this.modal.close();
+  }
+
+  async vorballMarkPaid(id: string): Promise<void> {
+    if (await this.admin.vorballMarkPaid(id)) this.modal.close();
+  }
+
+  async vorballCancel(id: string): Promise<void> {
+    if (await this.admin.vorballCancel(id)) this.modal.close();
+  }
+
+  /** `1 × Vorball-Ticket + 2 × Empire-Saison-Ticket` */
+  vorballCards(o: { quantityEvent: number; quantitySeason: number }): string {
+    return [
+      o.quantityEvent ? `${o.quantityEvent} × Vorball-Ticket` : '',
+      o.quantitySeason ? `${o.quantitySeason} × Empire-Saison-Ticket` : '',
+    ]
+      .filter(Boolean)
+      .join(' + ');
   }
 
   /** Runs a request with the dialog's buttons disabled; reports failures in the toast. */

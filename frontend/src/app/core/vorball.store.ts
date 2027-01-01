@@ -1,6 +1,11 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ApiError, ApiService, NETWORK_ERROR_MESSAGE } from './api.service';
-import { VorballAvailability, VorballCategoryType, VorballOrder } from './models';
+import {
+  CreateVorballOrderRequest,
+  VorballAvailability,
+  VorballCategoryType,
+  VorballOrder,
+} from './models';
 import { randomId } from './random-id';
 import { ToastService } from './toast.service';
 
@@ -13,8 +18,9 @@ export const VORBALL_PICKUP_SHORT =
 
 /**
  * Vorball am Empire: a shop of its own next to the Maturaball (separate stock, prices and orders).
- * The availability is a hint; the server checks the stock and computes every price. The last order
- * of this tab is kept in sessionStorage, so the confirmation survives a reload.
+ * Payment is by bank transfer only. The availability is a hint; the server checks the stock and
+ * computes every price. The last order of this tab is kept in sessionStorage, so the confirmation
+ * survives a reload.
  */
 @Injectable({ providedIn: 'root' })
 export class VorballStore {
@@ -75,7 +81,7 @@ export class VorballStore {
 
   async placeOrder(firstName: string, lastName: string, email: string, consent: boolean) {
     if (this.busy() || this.quantity() === 0) return;
-    const body = {
+    const body: CreateVorballOrderRequest = {
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       email: email.trim().toLowerCase(),

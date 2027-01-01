@@ -1,4 +1,12 @@
-import { Order, OrderStatus, PaymentMethod, Seat, TableSeats, TicketType } from './models';
+import {
+  Order,
+  OrderStatus,
+  PaymentMethod,
+  Seat,
+  TableSeats,
+  TicketType,
+  VorballOrder,
+} from './models';
 
 const euro = new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' });
 const dayMonth = new Intl.DateTimeFormat('de-AT', { day: '2-digit', month: '2-digit' });
@@ -64,6 +72,7 @@ export function viennaDatePlusDays(from: number, days: number): string {
 export const paymentMethodText: Record<PaymentMethod, string> = {
   transfer: 'Überweisung',
   cash: 'Bar',
+  committee: 'Komitee (gratis)',
 };
 
 export const shortDate = (isoDay: string): string =>
@@ -111,6 +120,13 @@ export const ticketSummary = (o: Pick<Order, 'standingQty' | 'seatedQty'>): stri
 /** Tickets of one kind in an order (or all of them). */
 export const ticketsOf = (o: Order, type: TicketType | null): number =>
   type === null ? o.qty : type === 'standing' ? o.standingQty : o.seatedQty;
+
+/** Paid without money: committee tickets (Maturaball only). */
+export const isFree = (o: { status: string; paymentMethod?: PaymentMethod | null }): boolean =>
+  o.status === 'paid' && o.paymentMethod === 'committee';
+
+/** Badge text of a free order. */
+export const freeText = (_method?: PaymentMethod | null): string => 'Gratis · Komitee';
 
 export const statusText: Record<OrderStatus, string> = {
   email: 'E-Mail unbestätigt',
@@ -223,6 +239,7 @@ export function ordersCsv(orders: Order[], halls: string[]): string {
       'Bestellt',
       'Bezahlt am',
       'Zahlungsart',
+      'Tatsächlich bezahlt',
       'Ticket-Nummern',
       'HTL-Schüler-Tickets',
     ],
@@ -238,18 +255,68 @@ export function ordersCsv(orders: Order[], halls: string[]): string {
       o.printed ? 'Ja' : 'Nein',
       o.printFee.toFixed(2).replace('.', ','),
       o.amount.toFixed(2).replace('.', ','),
-      statusText[o.status],
+      isFree(o) ? freeText(o.paymentMethod) : statusText[o.status],
       seatsByTable(o.seats)
         .map((t) => tableSeatsLabel(t, halls))
         .join(' | '),
       o.created,
       o.paidAt ?? '',
       o.paymentMethod ? paymentMethodText[o.paymentMethod] : '',
+      o.status !== 'paid'
+        ? ''
+        : isFree(o)
+          ? '0,00 (gratis, nicht bezahlt)'
+          : o.amount.toFixed(2).replace('.', ','),
       (o.tickets ?? []).map((t) => t.ticketNumber).join(' | '),
       o.studentTickets ?? 0,
     ]),
   ];
   return '﻿' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n');
+}
+
+/** Vorball orders for Excel (semicolon-separated, BOM): who transferred what, and the pickup. */
+export function vorballCsv(orders: VorballOrder[]): string {
+  const euro = (v: number) => v.toFixed(2).replace('.', ',');
+  const status: Record<VorballOrder['status'], string> = {
+    awaiting_payment: 'Überweisung offen',
+    paid: 'Bezahlt',
+    cancelled: 'Storniert',
+  };
+  const rows: unknown[][] = [
+    [
+      'Referenz',
+      'Vorname',
+      'Nachname',
+      'E-Mail',
+      'Vorball-Tickets',
+      'Saison-Tickets',
+      'Betrag EUR',
+      'Verwendungszweck',
+      'Status',
+      'Bestellt',
+      'Zahlbar bis',
+      'Bezahlt am',
+      'Abgeholt',
+      'Abgeholt am',
+    ],
+    ...orders.map((o) => [
+      o.id,
+      o.firstName,
+      o.lastName,
+      o.email,
+      o.quantityEvent,
+      o.quantitySeason,
+      euro(o.totalAmount),
+      o.payment?.purpose ?? `${o.firstName} ${o.lastName} ${o.id}`,
+      status[o.status],
+      o.createdAt,
+      o.paymentDueAt ?? '',
+      o.paidAt ?? '',
+      o.pickedUp ? 'Ja' : 'Nein',
+      o.pickedUpAt ?? '',
+    ]),
+  ];
+  return '\uFEFF' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n');
 }
 
 export const SCHOOL_EMAIL = /^[^@\s]+@(?:[a-z0-9-]+\.)*htl-leonding\.ac\.at$/i;

@@ -60,6 +60,34 @@ public interface BallConfig {
         Optional<java.util.List<String>> scannerUsers();
     }
 
+    /**
+     * Ticket number ranges ({@code 000001}…). Orders with printed ball cards get numbers from the
+     * printed range (the print shop numbers its cards the same way), digital-only orders from the
+     * digital range above it, so no number is ever given out twice. Checked at startup.
+     */
+    Tickets tickets();
+
+    interface Tickets {
+        /** First number for printed cards ({@code TICKET_PRINTED_START}). */
+        @WithDefault("1")
+        int printedStart();
+
+        /** Last number for printed cards ({@code TICKET_PRINTED_END}); no more printed cards after it. */
+        @WithDefault("1000")
+        int printedEnd();
+
+        /** First number for digital-only tickets ({@code TICKET_DIGITAL_START}), above the printed range. */
+        @WithDefault("1001")
+        int digitalStart();
+
+        /**
+         * Planned number of admission tickets ({@code TICKET_PLANNED_MAX}). Only a warning in the admin
+         * overview once more are sold; the hard limit is the Standard-Ticket quota in import.sql (2000).
+         */
+        @WithDefault("1800")
+        int plannedMax();
+    }
+
     /** Surcharge per ticket for printed tickets to pick up, in euros. */
     @WithDefault("3.00")
     BigDecimal printedTicketFee();
