@@ -44,19 +44,19 @@ public class MailTemplates {
     static final String EVENT_LOCATION = "Palais Kaufmännischer Verein Linz";
     static final String EVENT_ADMISSION = "Wird bekanntgegeben";
 
-    // Visual system: light canvas, white cards, one restrained burgundy accent.
-    private static final String CANVAS = "#F8F8FA";
-    private static final String LINE = "#EAEAEF";
-    private static final String SURFACE = "#F6F6F9";
-    private static final String INK = "#111111";
-    private static final String BODY = "#3C3C43";
-    private static final String MUTED = "#6E6E73";
-    private static final String CHIP = "#F0F0F4";
-    private static final String RED = "#6B1420";
-    private static final String RED_TINT = "#FDF2F4";
-    private static final String RED_LINE = "#F3D6DC";
+    // Website palette with system font fallbacks for mail clients.
+    private static final String CANVAS = "#F5EFF0";
+    private static final String LINE = "#E5DADB";
+    private static final String SURFACE = "#FBF5F3";
+    private static final String INK = "#42191D";
+    private static final String BODY = "#493338";
+    private static final String MUTED = "#706165";
+    private static final String CHIP = "#F5EFF0";
+    private static final String RED = "#751016";
+    private static final String GOLD = "#F9E076";
+    private static final String RED_LINE = "#E5C8CB";
     private static final String FONT =
-        "-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+        "Poppins,'Segoe UI',Helvetica,Arial,sans-serif";
     private static final String NUM = "font-variant-numeric:tabular-nums;";
     private static final String TABLE =
         "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"";
@@ -98,14 +98,13 @@ public class MailTemplates {
         String hint = deadline != null ? deadline
             : "Erst nach deiner Bestätigung ist die Reservierung verbindlich.";
 
-        String html = card(badge()
-            + h1("Fast geschafft, " + esc(order.name) + ".")
+        String html = card(h1("Fast geschafft, " + esc(order.name) + ".")
             + p("Bestätige kurz deine E-Mail-Adresse – dann ist deine Reservierung verbindlich und wir "
                 + "schicken dir die Zahlungsinformationen.")
             + button(link, cta)
             + muted(esc(hint), "0 0 6px")
-            + muted("Button funktioniert nicht? <a href=\"" + esc(link) + "\" style=\"color:" + MUTED
-                + ";word-break:break-all\">" + esc(link) + "</a>", "0")
+            + muted("Alternativ kannst du <a href=\"" + esc(link) + "\" style=\"color:" + MUTED
+                + "\">deine Reservierung hier bestätigen</a>.", "0")
             + label("Deine Reservierung · " + esc(order.code))
             + positions(order)
             + surface(deadlineHtml(order), "20px 0 0")
@@ -137,8 +136,7 @@ public class MailTemplates {
         String total = money(pay.amount());
         String date = DATE.format(Instant.now());
 
-        String html = card(badge()
-            + muted("Fälliger Betrag", "24px 0 2px")
+        String html = card(muted("Fälliger Betrag", "0 0 2px")
             + AUTO_TABLE + "><tr>"
             + "<td valign=\"middle\" class=\"hero\" style=\"padding:0 14px 0 0;font:700 36px/1.15 " + FONT
             + ";letter-spacing:-0.025em;color:" + INK + ";" + NUM + "white-space:nowrap\">" + total + "</td>"
@@ -198,10 +196,10 @@ public class MailTemplates {
             : null;
 
         StringBuilder intro = new StringBuilder()
-            .append(badge())
-            .append(AUTO_TABLE).append(" style=\"margin:24px 0 0\"><tr><td>")
+            .append(AUTO_TABLE).append("><tr><td>")
             .append(committee ? pill("Komitee", "#ECF8EF", "#1E6B34", "#CDEBD5")
                 : pill("Bezahlt", "#ECF8EF", "#1E6B34", "#CDEBD5")).append("</td></tr></table>")
+            .append("<div style=\"height:14px\"></div>")
             .append(h1("Du bist dabei, " + esc(order.name) + "."))
             .append(p((committee ? esc(received) + here
                 : "Deine Zahlung über <b style=\"color:" + INK + ";" + NUM + "\">" + money(order.amount)
@@ -272,8 +270,7 @@ public class MailTemplates {
             + "<div style=\"font:500 12px/1.4 " + FONT + ";color:" + MUTED + "\">Dein Bestätigungscode</div>"
             + "<div style=\"margin-top:6px;font:700 34px/1.2 " + FONT + ";letter-spacing:.18em;color:" + INK + ";"
             + NUM + "\">" + esc(spaced) + "</div></td></tr></table>";
-        String html = card(badge()
-            + h1("Hallo " + esc(name) + ".")
+        String html = card(h1("Hallo " + esc(name) + ".")
             + p("Gib diesen Code im Login-Fenster ein, um deinen Gastzugang zu aktivieren. Danach siehst du unter "
                 + "„Meine Tickets“ alle Bestellungen und Tickets zu deiner E-Mail-Adresse.")
             + codeBox
@@ -436,8 +433,7 @@ public class MailTemplates {
 
     public Content presaleInvite(String token) {
         String link = presaleLink(token);
-        String html = card(badge()
-            + h1("Dein Presale ist da.")
+        String html = card(h1("Dein Presale ist da.")
             + p("Als Maturantin oder Maturant kannst du dir deine Tickets und Sitzplätze für den Maturaball "
                 + "schon jetzt sichern – bevor der allgemeine Verkauf startet.")
             + button(link, "Jetzt Tickets sichern")
@@ -562,10 +558,10 @@ public class MailTemplates {
         return t.toString();
     }
 
-    /** Grey payment card: bank fields on the left, GiroCode in a white box on the right (stacks on phones). */
+    /** Payment card: bank fields on the left, GiroCode in a white box on the right (stacks on phones). */
     private static String paymentCard(PaymentDto pay, String purpose) {
         String fields = field("Empfänger", esc(pay.recipient()))
-            + field("IBAN", "<span style=\"white-space:nowrap;letter-spacing:.02em\">" + esc(iban(pay.iban()))
+            + field("IBAN", "<span style=\"letter-spacing:.02em\">" + esc(iban(pay.iban()))
                 + "</span>")
             + field("BIC", esc(pay.bic()))
             + "<div style=\"font:500 12px/1.4 " + FONT + ";color:" + MUTED + "\">Verwendungszweck</div>"
@@ -597,7 +593,7 @@ public class MailTemplates {
     private static String ticketCard(Ticket t, int n, int of, String category, String name, String cid) {
         String top = TABLE + "><tr>"
             + "<td style=\"font:600 11px/1.4 " + FONT + ";letter-spacing:.08em;text-transform:uppercase;color:"
-            + RED + "\">Maturaball 2026</td>"
+            + RED + "\">Maturaball 2027</td>"
             + "<td align=\"right\" style=\"font:500 12px/1.4 " + FONT + ";color:" + MUTED + ";" + NUM + "\">Ticket "
             + n + " / " + of + "</td></tr></table>"
             + "<div style=\"margin:10px 0 2px;font:700 22px/1.25 " + FONT + ";letter-spacing:-0.025em;color:" + INK
@@ -653,7 +649,6 @@ public class MailTemplates {
 
     // ---- HTML building blocks ---------------------------------------------------------------------
 
-    /** Light canvas with the given cards stacked in one 560px column, and a quiet footer below. */
     /** Payment deadline sentence with the concrete due date (mail 1 and 2). */
     private String deadlineText(TicketOrder order) {
         return "Zahlungsfrist für Überweisungen: " + payment.deadlineDays() + " Tage ab Reservierung (fällig bis "
@@ -678,9 +673,9 @@ public class MailTemplates {
             + "<style>body{margin:0;padding:0;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%}"
             + "img{border:0;outline:none;text-decoration:none;"
             + "-ms-interpolation-mode:bicubic}"
-            + "@media only screen and (max-width:600px){.wrap{padding:20px 12px!important}"
-            + ".card{padding:26px 22px!important}.tpx{padding-left:22px!important;padding-right:22px!important}"
-            + ".hero{font-size:30px!important}.btn{width:100%!important}.btn a{display:block!important}"
+            + "@media only screen and (max-width:600px){.wrap{padding:12px 8px!important}"
+            + ".card{padding:22px 16px!important}.mast{padding:20px 16px!important}.wordmark{font-size:42px!important}.tpx{padding-left:14px!important;padding-right:14px!important}"
+            + ".hero{font-size:26px!important}.btn{width:100%!important}.btn a{display:block!important}"
             + ".col{display:block!important;width:100%!important;padding:0!important}"
             + ".qr{padding:20px 0 0!important}}</style></head>"
             + "<body style=\"margin:0;padding:0;background:" + CANVAS + "\">"
@@ -692,7 +687,7 @@ public class MailTemplates {
             + "<!--[if mso]><table role=\"presentation\" width=\"560\" align=\"center\" cellpadding=\"0\" "
             + "cellspacing=\"0\"><tr><td><![endif]-->"
             + "<div style=\"max-width:560px;margin:0 auto;text-align:left\">"
-            + String.join(spacer, cards)
+            + masthead() + String.join(spacer, cards)
             + "<div style=\"padding:24px 8px 0;font:400 12px/1.6 " + FONT + ";color:" + MUTED + ";text-align:center\">"
             + "Maturaball der HTL Leonding · CARS – 5 Jahre auf der Überholspur<br>"
             + "Fragen? Schreib uns an <a href=\"mailto:" + esc(config.supportEmail()) + "\" style=\"color:" + MUTED
@@ -705,14 +700,28 @@ public class MailTemplates {
 
     private static String card(String html) {
         return TABLE + " bgcolor=\"#FFFFFF\" style=\"background:#FFFFFF;border:1px solid " + LINE + ";"
-            + "border-radius:16px;border-collapse:separate\"><tr><td class=\"card\" style=\"padding:36px\">" + html
+            + "border-radius:0 0 16px 16px;border-collapse:separate\"><tr><td class=\"card\" style=\"padding:30px 32px;overflow-wrap:anywhere\">" + html
             + "</td></tr></table>";
     }
 
-    private static String badge() {
-        return AUTO_TABLE + "><tr><td style=\"background:" + RED_TINT + ";border:1px solid " + RED_LINE + ";"
-            + "border-radius:999px;padding:5px 12px;font:600 11px/1.2 " + FONT + ";letter-spacing:.06em;color:" + RED
-            + "\">MATURABALL HTL LEONDING · 2026</td></tr></table>";
+    /** Live text and table cells keep the branding visible even when remote images are blocked. */
+    private static String masthead() {
+        String square = "<td width=\"10\" height=\"10\" bgcolor=\"" + GOLD
+            + "\" style=\"font-size:0;line-height:0\">&nbsp;</td>";
+        String gap = "<td width=\"10\" height=\"10\"></td>";
+        String flag = AUTO_TABLE + " aria-hidden=\"true\"><tr>" + (square + gap).repeat(3)
+            + "</tr><tr>" + (gap + square).repeat(3) + "</tr><tr>" + (square + gap).repeat(3)
+            + "</tr></table>";
+        return TABLE + " bgcolor=\"" + RED + "\" style=\"background:" + RED
+            + ";border-radius:16px 16px 0 0;border-collapse:separate\"><tr>"
+            + "<td class=\"mast\" style=\"padding:24px 32px;border-bottom:4px solid " + GOLD + "\">"
+            + TABLE + "><tr><td style=\"font:700 11px/1.5 " + FONT + ";letter-spacing:.12em;color:#FFFFFF\">"
+            + "HTL LEONDING &nbsp; / &nbsp; MATURABALL 2027</td></tr></table>"
+            + TABLE + " style=\"margin:8px 0 4px\"><tr><td class=\"wordmark\" style=\"color:" + GOLD
+            + ";font:italic 700 54px/1.05 Georgia,serif;letter-spacing:-.05em\">CARS</td>"
+            + "<td align=\"right\" valign=\"middle\">" + flag + "</td></tr></table>"
+            + "<div style=\"font:700 16px/1.4 " + FONT + ";color:#FFFFFF\">5 Jahre auf der Überholspur</div>"
+            + "</td></tr></table>";
     }
 
     private static String pill(String text, String bg, String fg, String border) {
@@ -723,11 +732,11 @@ public class MailTemplates {
 
     private static String chip(String html) {
         return "<span style=\"display:inline-block;margin:6px 6px 0 0;background:" + CHIP + ";border-radius:6px;"
-            + "padding:3px 8px;font:500 12px/1.5 " + FONT + ";color:#4A4A50;" + NUM + "\">" + html + "</span>";
+            + "padding:3px 8px;font:500 12px/1.5 " + FONT + ";color:#751016;" + NUM + "\">" + html + "</span>";
     }
 
     private static String h1(String html) {
-        return "<h1 style=\"margin:24px 0 8px;font:700 24px/1.25 " + FONT + ";letter-spacing:-0.025em;color:" + INK
+        return "<h1 style=\"margin:0 0 12px;font:700 26px/1.25 " + FONT + ";letter-spacing:-0.025em;color:" + INK
             + "\">" + html + "</h1>";
     }
 
@@ -742,8 +751,8 @@ public class MailTemplates {
 
     /** Small uppercase section label. */
     private static String label(String html) {
-        return "<div style=\"margin:32px 0 12px;font:600 12px/1.4 " + FONT + ";letter-spacing:.06em;"
-            + "text-transform:uppercase;color:" + MUTED + "\">" + html + "</div>";
+        return "<div style=\"margin:32px 0 12px;font:700 12px/1.4 " + FONT + ";letter-spacing:.09em;"
+            + "text-transform:uppercase;color:" + RED + "\">" + html + "</div>";
     }
 
     /** Stacked label/value pair. */
@@ -755,16 +764,16 @@ public class MailTemplates {
 
     private static String surface(String html, String margin) {
         return TABLE + " bgcolor=\"" + SURFACE + "\" style=\"margin:" + margin + ";background:" + SURFACE + ";"
-            + "border-radius:12px;border-collapse:separate\"><tr><td style=\"padding:16px 18px;font:400 14px/1.55 "
+            + "border-radius:12px;border-collapse:separate\"><tr><td style=\"border-left:4px solid " + GOLD + ";padding:16px 18px;font:400 14px/1.55 "
             + FONT + ";color:" + BODY + "\">" + html + "</td></tr></table>";
     }
 
-    /** Solid burgundy button; full width on phones. */
+    /** Gold action button; full width on phones. */
     private static String button(String href, String label) {
-        return AUTO_TABLE + " class=\"btn\" style=\"margin:24px 0 14px\"><tr><td align=\"center\" bgcolor=\"" + RED
-            + "\" style=\"background:" + RED + ";border-radius:10px\"><a href=\"" + esc(href) + "\" target=\"_blank\" "
-            + "style=\"display:inline-block;padding:14px 24px;font:700 15px/1.3 " + FONT + ";color:#FFFFFF;"
-            + "text-decoration:none;border-radius:10px\">" + esc(label) + "</a></td></tr></table>";
+        return AUTO_TABLE + " class=\"btn\" style=\"margin:22px 0 14px\"><tr><td align=\"center\" bgcolor=\"" + GOLD
+            + "\" style=\"background:" + GOLD + ";border-radius:8px\"><a href=\"" + esc(href) + "\" target=\"_blank\" "
+            + "style=\"display:inline-block;padding:14px 24px;font:700 15px/1.3 " + FONT + ";color:" + INK + ";"
+            + "text-decoration:none;border-radius:8px\">" + esc(label) + "</a></td></tr></table>";
     }
 
     /** Line item: title, muted detail and optional chips on the left; amount right-aligned. */
