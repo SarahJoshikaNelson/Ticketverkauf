@@ -417,6 +417,60 @@ const RESEND_COOLDOWN_SECONDS = 60;
                 </button>
               }
             }
+            @case ('vorball-pay-confirm') {
+              @if (vorballOrder(); as o) {
+                <span class="eyebrow">Vorball · Zahlungsabgleich</span>
+                <h2 id="modal-title">Überweisung eingegangen?</h2>
+                <p>
+                  Bitte am Kontoauszug prüfen: <strong>{{ money(o.totalAmount) }}</strong> mit dem
+                  Verwendungszweck <strong class="mono">{{ o.payment?.purpose ?? o.id }}</strong>.
+                </p>
+                <dl class="review-list">
+                  <dt>Name / E-Mail</dt>
+                  <dd>{{ o.firstName }} {{ o.lastName }}<br />{{ o.email }}</dd>
+                  <dt>Karten</dt>
+                  <dd>{{ vorballCards(o) }}</dd>
+                  <dt>Betrag</dt>
+                  <dd>
+                    <strong>{{ money(o.totalAmount) }}</strong>
+                  </dd>
+                  <dt>Bestellt</dt>
+                  <dd>{{ dateTime(o.createdAt) }}</dd>
+                </dl>
+                <p class="small muted">
+                  Danach bekommt <strong>{{ o.email }}</strong> die E-Mail „Zahlung erhalten – Karte
+                  abholbereit an der HTL“. Vorball-Karten werden nur per Überweisung bezahlt.
+                </p>
+                <button
+                  class="button full"
+                  (click)="vorballMarkPaid(o.id)"
+                  [disabled]="admin.vorballBusy()"
+                >
+                  Ja, Überweisung ist eingegangen
+                </button>
+              }
+            }
+            @case ('vorball-cancel-confirm') {
+              @if (vorballOrder(); as o) {
+                <span class="eyebrow">Vorball · Reservierung aufheben</span>
+                <h2 id="modal-title">Vorball-Bestellung stornieren?</h2>
+                <p>
+                  Die Bestellung <strong class="mono">{{ o.id }}</strong> von
+                  <strong>{{ o.firstName }} {{ o.lastName }}</strong> ({{ vorballCards(o) }}) wird
+                  storniert, die Karten sind wieder frei.
+                  @if (o.status === 'paid') {
+                    Eine Rücküberweisung wird hier nicht ausgeführt.
+                  }
+                </p>
+                <button
+                  class="button full"
+                  (click)="vorballCancel(o.id)"
+                  [disabled]="admin.vorballBusy()"
+                >
+                  Ja, stornieren
+                </button>
+              }
+            }
             @case ('memory') {
               @let photo = memories[st.index];
               <h2 class="photo-title" id="modal-title">{{ photo.title }}</h2>
@@ -482,6 +536,10 @@ export class ModalHostComponent {
   readonly adminOrder = computed(() => {
     const s = this.modal.state();
     return s && 'id' in s ? this.admin.orders().find((o) => o.id === s.id) : undefined;
+  });
+  readonly vorballOrder = computed(() => {
+    const s = this.modal.state();
+    return s && 'id' in s ? this.admin.vorballOrders().find((o) => o.id === s.id) : undefined;
   });
 
   constructor() {
@@ -648,6 +706,24 @@ export class ModalHostComponent {
 
   async cancel(id: string): Promise<void> {
     if (await this.admin.cancel(id)) this.modal.close();
+  }
+
+  async vorballMarkPaid(id: string): Promise<void> {
+    if (await this.admin.vorballMarkPaid(id)) this.modal.close();
+  }
+
+  async vorballCancel(id: string): Promise<void> {
+    if (await this.admin.vorballCancel(id)) this.modal.close();
+  }
+
+  /** `1 × Vorball-Ticket + 2 × Empire-Saison-Ticket` */
+  vorballCards(o: { quantityEvent: number; quantitySeason: number }): string {
+    return [
+      o.quantityEvent ? `${o.quantityEvent} × Vorball-Ticket` : '',
+      o.quantitySeason ? `${o.quantitySeason} × Empire-Saison-Ticket` : '',
+    ]
+      .filter(Boolean)
+      .join(' + ');
   }
 
   /** Runs a request with the dialog's buttons disabled; reports failures in the toast. */

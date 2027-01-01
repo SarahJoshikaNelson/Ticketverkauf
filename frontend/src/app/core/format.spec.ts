@@ -6,8 +6,9 @@ import {
   isFree,
   ordersCsv,
   sumAmount,
+  vorballCsv,
 } from './format';
-import { Order } from './models';
+import { Order, VorballOrder } from './models';
 import { seedOrders } from './testing/seed-data';
 
 describe('format (prototype finance logic)', () => {
@@ -72,5 +73,30 @@ describe('format (prototype finance logic)', () => {
     const csv = ordersCsv([order], ['Festsaal']);
     expect(csv).toContain('"Gratis · Komitee"');
     expect(csv).toContain('"Komitee (gratis)";"0,00 (gratis, nicht bezahlt)"');
+  });
+
+  it('exports Vorball orders with the Verwendungszweck and the pickup', () => {
+    const order: VorballOrder = {
+      id: 'VORBALL-2026-ABC234',
+      firstName: 'Vera',
+      lastName: 'Vorball',
+      email: 'vera@example.invalid',
+      quantityEvent: 2,
+      quantitySeason: 1,
+      unitPriceEvent: 8,
+      unitPriceSeason: 10,
+      totalAmount: 26,
+      status: 'paid',
+      pickedUp: true,
+      createdAt: '2026-12-23T10:00:00+01:00',
+      paidAt: '2026-12-24T10:00:00+01:00',
+      paymentMethod: 'transfer',
+    };
+    const csv = vorballCsv([order]);
+    expect(csv.startsWith('\uFEFF"Referenz";"Vorname"')).toBe(true);
+    expect(csv).toContain(
+      '"VORBALL-2026-ABC234";"Vera";"Vorball";"vera@example.invalid";"2";"1";"26,00";"Vera Vorball VORBALL-2026-ABC234";"Bezahlt"',
+    );
+    expect(csv).toContain('"Ja"');
   });
 });

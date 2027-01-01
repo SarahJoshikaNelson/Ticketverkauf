@@ -21,10 +21,8 @@ import org.acme.ball.dto.VorballCategoryDto;
 import org.acme.ball.dto.VorballOrderDto;
 import org.acme.ball.dto.VorballStatsDto;
 import org.acme.ball.entity.PaymentMethod;
-import org.acme.ball.entity.VorballInvite;
 import org.acme.ball.entity.VorballOrder;
 import org.acme.ball.entity.VorballOrderStatus;
-import org.acme.ball.repository.VorballInviteRepository;
 import org.acme.ball.repository.VorballOrderRepository;
 
 /**
@@ -33,6 +31,8 @@ import org.acme.ball.repository.VorballOrderRepository;
  * Vorball-Ticket ({@code capacity-event}, default 1000) and Empire-Saison-Ticket ({@code capacity-season},
  * default 500). Placing an order row-locks the Vorball stock row first, so counting and inserting are one
  * atomic step and nothing is oversold. Prices are always computed here from {@code ball.vorball.*}.
+ * Payment is by bank transfer only: the committee matches the transfer (Verwendungszweck = name +
+ * reference code) and marks the order paid.
  * Lifecycle: AWAITING_PAYMENT → PAID (→ picked up), or CANCELLED (frees the cards).
  */
 @ApplicationScoped
@@ -53,12 +53,10 @@ public class VorballService {
     private final PaymentService payment;
     private final MailService mail;
     private final MailDeliveryService delivery;
-    private final VorballInviteRepository invites;
 
     public VorballService(VorballOrderRepository orders, BallConfig config, PaymentService payment, MailService mail,
-                          MailDeliveryService delivery, VorballInviteRepository invites) {
+                          MailDeliveryService delivery) {
         this.orders = orders;
-        this.invites = invites;
         this.config = config.vorball();
         this.payment = payment;
         this.mail = mail;
@@ -110,7 +108,6 @@ public class VorballService {
                 o.status = VorballOrderStatus.CANCELLED;
                 o.cancelledAt = Instant.now();
                 o.idempotencyKey = null;
-                releaseInvite(o);
                 Log.warnf("Vorball-Bestellung %s storniert: Bestätigungs-E-Mail nicht zustellbar", o.referenceCode);
             }));
             throw e;
@@ -148,11 +145,6 @@ public class VorballService {
         int event = req.quantityEvent();
         int season = req.quantitySeason();
         int max = config.maxPerOrder();
-        String gratis = req.gratisToken() == null ? "" : req.gratisToken().strip();
-        if (!gratis.isEmpty() && (event != 1 || season != 0)) {
-            throw ApiException.badRequest("VORBALL_GRATIS_ONE_CARD",
-                "Mit dem Gratis-Link gibt es genau 1 " + EVENT_NAME + ".");
-        }
         if (event < 0 || season < 0 || event + season < 1 || event + season > max) {
             throw ApiException.badRequest("INVALID_QUANTITY",
                 "Pro Bestellung sind 1 bis %d Karten möglich (beide Arten zusammen).".formatted(max));
@@ -180,17 +172,6 @@ public class VorballService {
             throw ApiException.conflict("VORBALL_SOLD_OUT",
                 "Für diese Auswahl sind nicht mehr genug Karten da: " + String.join(", ", missing) + ".");
         }
-        // Gratis link: row-locked after the stock row, so two parallel orders cannot both use it.
-        VorballInvite invite = null;
-        if (!gratis.isEmpty()) {
-            invite = invites.findByTokenForUpdate(gratis).orElseThrow(() -> new ApiException(403,
-                "VORBALL_GRATIS_INVALID", "Dieser Gratis-Link ist ungültig. Bitte verwende den Link aus deiner E-Mail."));
-            if (invite.used) {
-                throw ApiException.conflict("VORBALL_GRATIS_USED",
-                    "Dieser Gratis-Link wurde bereits verwendet und gilt nur für eine Karte.");
-            }
-            email = invite.email;
-        }
 
         VorballOrder order = new VorballOrder();
         order.referenceCode = newCode();
@@ -207,21 +188,7 @@ public class VorballService {
         order.status = VorballOrderStatus.AWAITING_PAYMENT;
         order.createdAt = now;
         order.idempotencyKey = idempotencyKey;
-        if (invite != null) {
-            // Free card: nothing to pay, ready for pickup at once.
-            order.unitPriceEvent = BigDecimal.ZERO.setScale(2);
-            order.totalAmount = BigDecimal.ZERO.setScale(2);
-            order.status = VorballOrderStatus.PAID;
-            order.paidAt = now;
-            order.paymentMethod = PaymentMethod.FREE;
-        }
         orders.persist(order);
-        if (invite != null) {
-            invite.used = true;
-            invite.usedAt = now;
-            invite.orderCode = order.referenceCode;
-            return new Placed(toDto(order), order, mail.prepareVorballFree(order));
-        }
         return new Placed(toDto(order), order, mail.prepareVorballConfirmation(order));
     }
 
@@ -236,7 +203,7 @@ public class VorballService {
         return orders.search(query, parseStatus(status)).stream().map(this::toDto).toList();
     }
 
-    /** Records the payment ({@code transfer} or {@code cash}) and e-mails "Karte abholbereit". */
+    /** Records the incoming bank transfer and e-mails "Karte abholbereit". */
     @Transactional
     public VorballOrderDto markPaid(String code, PaymentMethod method) {
         VorballOrder order = locked(code);
@@ -278,20 +245,7 @@ public class VorballService {
         }
         order.status = VorballOrderStatus.CANCELLED;
         order.cancelledAt = Instant.now();
-        releaseInvite(order);
         return toDto(order);
-    }
-
-    /** A cancelled free order gives its gratis link back, so it can be used again. */
-    private void releaseInvite(VorballOrder order) {
-        if (order.paymentMethod != PaymentMethod.FREE) {
-            return;
-        }
-        invites.findByOrderCode(order.referenceCode).ifPresent(i -> {
-            i.used = false;
-            i.usedAt = null;
-            i.orderCode = null;
-        });
     }
 
     /** Cancels orders not paid within the payment deadline; returns their codes. */
@@ -317,7 +271,6 @@ public class VorballService {
         BigDecimal paidRevenue = BigDecimal.ZERO;
         BigDecimal pendingRevenue = BigDecimal.ZERO;
         int paid = 0, awaiting = 0, cancelled = 0, pickedUpOrders = 0, cardsPickedUp = 0, cardsToHandOut = 0;
-        int freeCards = 0;
         int[] eventCounts = new int[2];
         int[] seasonCounts = new int[2];
         BigDecimal[] eventRevenue = {BigDecimal.ZERO, BigDecimal.ZERO};
@@ -329,9 +282,6 @@ public class VorballService {
                     i = 0;
                     paid++;
                     paidRevenue = paidRevenue.add(o.totalAmount);
-                    if (o.paymentMethod == PaymentMethod.FREE) {
-                        freeCards += o.quantity();
-                    }
                     if (o.pickedUp) {
                         pickedUpOrders++;
                         cardsPickedUp += o.quantity();
@@ -362,7 +312,7 @@ public class VorballService {
                 new VorballStatsDto.Category(SEASON, SEASON_NAME, config.priceSeason(), config.capacitySeason(),
                     seasonCounts[0], seasonCounts[1],
                     Math.max(0, config.capacitySeason() - seasonCounts[0] - seasonCounts[1]),
-                    money(seasonRevenue[0]), money(seasonRevenue[1]))), freeCards);
+                    money(seasonRevenue[0]), money(seasonRevenue[1]))));
     }
 
     // ---- helpers ----------------------------------------------------------------------------------
@@ -426,6 +376,6 @@ public class VorballService {
             o.paidAt == null ? null : Timestamps.format(o.paidAt), o.paymentMethod,
             o.pickedUpAt == null ? null : Timestamps.format(o.pickedUpAt),
             open ? Timestamps.format(dueAt(o)) : null,
-            o.status == VorballOrderStatus.CANCELLED || o.paymentMethod == PaymentMethod.FREE ? null : paymentDetails(o));
+            o.status == VorballOrderStatus.CANCELLED ? null : paymentDetails(o));
     }
 }

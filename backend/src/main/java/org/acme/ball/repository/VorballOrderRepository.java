@@ -63,14 +63,18 @@ public class VorballOrderRepository implements PanacheRepository<VorballOrder> {
         return new long[] {((Number) row[0]).longValue(), ((Number) row[1]).longValue()};
     }
 
-    /** Newest first; {@code query} matches name, e-mail or reference code (case-insensitive). */
+    /**
+     * Newest first; {@code query} matches name, e-mail, reference code or the whole Verwendungszweck
+     * ("Vorname Nachname VORBALL-…", as it appears on the bank statement), case-insensitive.
+     */
     public List<VorballOrder> search(String query, VorballOrderStatus status) {
         String q = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
         StringBuilder where = new StringBuilder("1 = 1");
         var params = new java.util.HashMap<String, Object>();
         if (!q.isEmpty()) {
             where.append(" and (lower(concat(firstName, ' ', lastName)) like :q or lower(email) like :q"
-                + " or lower(referenceCode) like :q)");
+                + " or lower(referenceCode) like :q"
+                + " or lower(concat(firstName, ' ', lastName, ' ', referenceCode)) like :q)");
             params.put("q", "%" + q + "%");
         }
         if (status != null) {

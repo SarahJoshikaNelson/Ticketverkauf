@@ -1,8 +1,5 @@
 package org.acme.ball.api;
 
-import jakarta.ws.rs.QueryParam;
-import org.acme.ball.service.VorballInviteService;
-import org.acme.ball.dto.PresaleValidationDto;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
@@ -18,18 +15,8 @@ import org.jboss.resteasy.reactive.ResponseStatus;
 public class VorballResource {
 
     private final VorballService vorball;
-    private final VorballInviteService invites;
-
-    public VorballResource(VorballService vorball, VorballInviteService invites) {
+    public VorballResource(VorballService vorball) {
         this.vorball = vorball;
-        this.invites = invites;
-    }
-
-    /** Checks a Maturanten gratis link without using it up: {@code {valid, email, used}}. */
-    @GET
-    @Path("/gratis/validate")
-    public PresaleValidationDto validateGratis(@QueryParam("token") String token) {
-        return invites.validate(token);
     }
 
     @GET

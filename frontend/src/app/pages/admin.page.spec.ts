@@ -277,6 +277,7 @@ describe('Admin panel', () => {
     const buttons = [...el.querySelectorAll('.tools-grid button')].map(text);
     expect(buttons).toEqual([
       'Alle Bestellungen als CSV',
+      'Vorball-Bestellungen als CSV',
       'Gedruckte Tickets als PDF herunterladen',
     ]);
     expect(el.querySelector('.danger-zone')).toBeNull();

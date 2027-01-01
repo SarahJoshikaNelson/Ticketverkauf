@@ -1900,7 +1900,7 @@ button.admin-alert.quiet:hover {
   white-space: nowrap;
 }
 
-/* ---- Free orders (committee tickets, Vorball gratis links): clearly marked as not paid --------- */
+/* ---- Free orders (committee tickets): clearly marked as not paid ------------------------------ */
 
 .badge.free {
   background: #e7eef8;

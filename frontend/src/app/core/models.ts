@@ -3,9 +3,9 @@ export type OrderStatus = 'email' | 'payment' | 'paid' | 'cancelled';
 export type BookingMode = 'guest' | 'student';
 /**
  * `committee`: Maturaball committee, nothing paid (tickets are still mailed, 0 € revenue).
- * `free`: a Vorball card from a Maturanten gratis link (set by that order only).
+ * The Vorball only uses `transfer`.
  */
-export type PaymentMethod = 'transfer' | 'cash' | 'committee' | 'free';
+export type PaymentMethod = 'transfer' | 'cash' | 'committee';
 
 /** A seat assigned by the server. `hall` is 0-based, `table` is the venue's table number. */
 export interface Seat {
@@ -353,8 +353,6 @@ export interface CreateVorballOrderRequest {
   quantityEvent: number;
   quantitySeason: number;
   consent: boolean;
-  /** Maturanten gratis link: exactly 1 Vorball-Ticket, free. */
-  gratisToken?: string;
 }
 
 /** `GET admin/vorball/stats` (never mixed with the Maturaball's stats). */
@@ -379,6 +377,4 @@ export interface VorballStats {
     paidRevenue: number;
     pendingRevenue: number;
   }[];
-  /** Free cards from Maturanten gratis links (paid at 0 €). */
-  freeCards: number;
 }

@@ -217,9 +217,12 @@ export class ApiService {
     );
   }
 
-  vorballMarkPaid(id: string, method: PaymentMethod): Promise<VorballOrder> {
+  /** Vorball: the bank transfer came in (the only way to pay a Vorball card). */
+  vorballMarkPaid(id: string): Promise<VorballOrder> {
     const url = `${this.base}/admin/vorball/orders/${encodeURIComponent(id)}/paid`;
-    return this.call(firstValueFrom(this.http.post<VorballOrder>(url, {}, { params: { method } })));
+    return this.call(
+      firstValueFrom(this.http.post<VorballOrder>(url, {}, { params: { method: 'transfer' } })),
+    );
   }
 
   /** The physical cards were handed out at HTL (`false` takes a mis-click back). */
@@ -235,32 +238,6 @@ export class ApiService {
   vorballCancel(id: string): Promise<VorballOrder> {
     const url = `${this.base}/admin/vorball/orders/${encodeURIComponent(id)}/cancel`;
     return this.call(firstValueFrom(this.http.post<VorballOrder>(url, {})));
-  }
-
-  /** E-mails a Vorball gratis link (1 free card) to every address in `text`. */
-  sendVorballInvites(text: string): Promise<PresaleInviteResult[]> {
-    return this.call(
-      firstValueFrom(
-        this.http.post<PresaleInviteResult[]>(`${this.base}/admin/vorball/invite`, { text }),
-      ),
-    );
-  }
-
-  vorballInvites(): Promise<PresaleToken[]> {
-    return this.call(
-      firstValueFrom(this.http.get<PresaleToken[]>(`${this.base}/admin/vorball/invites`)),
-    );
-  }
-
-  /** Checks a Vorball gratis link without using it up. */
-  validateVorballGratis(token: string): Promise<PresaleValidation> {
-    return this.call(
-      firstValueFrom(
-        this.http.get<PresaleValidation>(`${this.base}/vorball/gratis/validate`, {
-          params: { token },
-        }),
-      ),
-    );
   }
 
   presaleTokens(): Promise<PresaleToken[]> {
