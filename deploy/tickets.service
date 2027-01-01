@@ -1,0 +1,35 @@
+# systemd unit for the ticket backend (Quarkus, JVM mode).
+#   cp /opt/tickets/deploy/tickets.service /etc/systemd/system/tickets.service
+#   systemctl daemon-reload && systemctl enable --now tickets
+# The app reads /opt/tickets/backend/.env from its working directory. If DB_FILE points outside
+# backend/data, adjust ReadWritePaths below.
+[Unit]
+Description=Maturaball Ticketverkauf (Quarkus backend)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=tickets
+Group=tickets
+WorkingDirectory=/opt/tickets/backend
+Environment=TZ=Europe/Vienna
+# "+" = as root: the database directory belongs to the service user
+ExecStartPre=+/usr/bin/install -d -o tickets -g tickets -m 750 /opt/tickets/backend/data
+ExecStart=/usr/bin/java -Xms128m -Xmx512m --enable-native-access=ALL-UNNAMED -jar /opt/tickets/backend/target/quarkus-app/quarkus-run.jar
+# Java exits with 143 on SIGTERM
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+# Hardening: everything read-only except the database directory
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/tickets/backend/data
+
+[Install]
+WantedBy=multi-user.target

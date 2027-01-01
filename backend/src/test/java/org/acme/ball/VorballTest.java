@@ -31,10 +31,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.acme.ball.entity.VorballOrder;
 import org.acme.ball.entity.VorballOrderStatus;
 import org.acme.ball.repository.VorballOrderRepository;
-import org.hamcrest.Matcher;
+import org.acme.ball.service.VorballService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -48,6 +50,12 @@ class VorballTest {
     @Inject
     VorballOrderRepository repository;
 
+    @Inject
+    VorballService service;
+
+    private static final Pattern CONFIRM_LINK =
+        Pattern.compile("#vorball\\?confirm=(VORBALL-[A-Z0-9-]+)&t=([0-9a-f-]{36})");
+
     @BeforeEach
     void reset() {
         RestAssured.requestSpecification = null;
@@ -58,7 +66,7 @@ class VorballTest {
         mailbox.clear();
     }
 
-    private static Matcher<BigDecimal> money(String value) {
+    private static org.hamcrest.Matcher<BigDecimal> money(String value) {
         return comparesEqualTo(new BigDecimal(value));
     }
 
@@ -73,6 +81,25 @@ class VorballTest {
 
     private static ValidatableResponse order(Map<String, Object> body) {
         return given().contentType(ContentType.JSON).body(body).post("/api/vorball/orders").then();
+    }
+
+    /** The confirmation link of the last mail to {@code email}: {@code [reference, token]}. */
+    private String[] confirmLink(String email) {
+        Matcher m = CONFIRM_LINK.matcher(mailbox.getMailsSentTo(email).getLast().getText());
+        assertTrue(m.find(), "confirmation link in the mail");
+        return new String[] {m.group(1), m.group(2)};
+    }
+
+    private static ValidatableResponse verify(String id, String token) {
+        return given().queryParam("t", token).post("/api/vorball/orders/" + id + "/verify").then();
+    }
+
+    /** Places an order and clicks the link in the confirmation mail; returns the confirmed order. */
+    private ValidatableResponse confirmedOrder(Map<String, Object> body) {
+        String id = order(body).statusCode(201).extract().path("id");
+        String[] link = confirmLink((String) body.get("email"));
+        assertEquals(id, link[0]);
+        return verify(id, link[1]).statusCode(200).body("status", equalTo("awaiting_payment"));
     }
 
     /** Fills stock directly (an order that is already in the database), to test the limits quickly. */
@@ -117,21 +144,35 @@ class VorballTest {
         b.put("totalAmount", 0.01);
         b.put("unitPriceEvent", 0);
         b.put("unitPriceSeason", 0);
-        order(b).statusCode(201)
+        String id = order(b).statusCode(201)
             .body("id", matchesPattern("VORBALL-2026-[A-Z2-9]{6}"))
-            .body("status", equalTo("awaiting_payment"))
+            .body("status", equalTo("awaiting_email"))
             .body("email", equalTo("vera@example.invalid"))
             .body("unitPriceEvent", money("8.0")).body("unitPriceSeason", money("10.0"))
             .body("totalAmount", money("26.0"))
             .body("pickedUp", equalTo(false))
+            .body("confirmBy", notNullValue())
+            // Payment details only after the e-mail confirmation; the link's secret is never in a response.
+            .body("paymentDueAt", nullValue()).body("payment", nullValue()).body("accessToken", nullValue())
+            .extract().path("id");
+
+        // The unconfirmed order already holds its cards.
+        availability().body("categories[0].reserved", equalTo(2)).body("categories[0].remaining", equalTo(998))
+            .body("categories[1].reserved", equalTo(1)).body("categories[1].remaining", equalTo(499));
+
+        Mail verifyMail = mailbox.getMailsSentTo("vera@example.invalid").getFirst();
+        assertTrue(verifyMail.getSubject().startsWith("Bitte bestätige deine Vorball-Reservierung"));
+        assertTrue(verifyMail.getText().contains("nicht der Maturaball"));
+        assertTrue(!verifyMail.getText().contains("IBAN"), "no payment details before the confirmation");
+
+        verify(id, confirmLink("vera@example.invalid")[1]).statusCode(200)
+            .body("status", equalTo("awaiting_payment"))
+            .body("confirmBy", nullValue())
             .body("paymentDueAt", notNullValue())
             .body("payment.amount", money("26.0"))
             .body("payment.purpose", matchesPattern("Vera Vorball VORBALL-2026-[A-Z2-9]{6}"));
 
-        availability().body("categories[0].reserved", equalTo(2)).body("categories[0].remaining", equalTo(998))
-            .body("categories[1].reserved", equalTo(1)).body("categories[1].remaining", equalTo(499));
-
-        Mail mail = mailbox.getMailsSentTo("vera@example.invalid").getFirst();
+        Mail mail = mailbox.getMailsSentTo("vera@example.invalid").getLast();
         assertTrue(mail.getSubject().startsWith("Deine Vorball-Reservierung"));
         assertTrue(mail.getText().contains("Vorball am 27.02. im Empire"));
         assertTrue(mail.getText().contains("nicht der Maturaball"));
@@ -207,7 +248,7 @@ class VorballTest {
 
     @Test
     void vorballIsPaidByBankTransferOnly() {
-        String id = order(body("v@example.invalid", 1, 0)).statusCode(201)
+        String id = confirmedOrder(body("v@example.invalid", 1, 0))
             .body("payment.purpose", startsWith("Vera Vorball VORBALL-")).extract().path("id");
         String path = "/api/admin/vorball/orders/" + id + "/paid";
         for (String method : new String[] {"cash", "committee", "free"}) {
@@ -225,6 +266,11 @@ class VorballTest {
     void paidAndPickedUpTransitions() {
         String id = order(body("abholer@example.invalid", 1, 2)).statusCode(201).extract().path("id");
         String path = "/api/admin/vorball/orders/" + id;
+
+        // Only orders with a confirmed e-mail address can be paid.
+        given().header("Authorization", admin()).post(path + "/paid").then().statusCode(409)
+            .body("code", equalTo("EMAIL_NOT_CONFIRMED"));
+        verify(id, confirmLink("abholer@example.invalid")[1]).statusCode(200);
 
         // Cards are only handed out after payment.
         given().header("Authorization", admin()).post(path + "/pickup").then().statusCode(409)
@@ -293,5 +339,47 @@ class VorballTest {
         given().header("Idempotency-Key", "vb-key-1").contentType(ContentType.JSON).body(b)
             .post("/api/vorball/orders").then().statusCode(201).body("id", equalTo(first));
         availability().body("categories[0].reserved", equalTo(1));
+    }
+
+    @Test
+    void theConfirmationLinkWorksOnlyWithItsTokenAndSendsThePaymentMailOnce() {
+        String id = order(body("klick@example.invalid", 1, 0)).statusCode(201).extract().path("id");
+        String token = confirmLink("klick@example.invalid")[1];
+
+        // A guessed reference code or a wrong token reveals nothing.
+        verify(id, "00000000-0000-0000-0000-000000000000").statusCode(404);
+        verify(id, null).statusCode(404);
+        verify("VORBALL-2026-NOPE99", token).statusCode(404);
+
+        verify(id, token).statusCode(200).body("status", equalTo("awaiting_payment"));
+        // A second click (or reload) shows the same order and sends no second payment mail.
+        verify(id, token).statusCode(200).body("status", equalTo("awaiting_payment"));
+        List<Mail> mails = mailbox.getMailsSentTo("klick@example.invalid");
+        assertEquals(2, mails.size());
+        assertTrue(mails.get(1).getText().contains("Verwendungszweck"));
+
+        given().header("Authorization", admin()).get("/api/admin/vorball/stats").then()
+            .body("ordersAwaitingPayment", equalTo(1)).body("ordersAwaitingEmail", equalTo(0))
+            .body("pendingRevenue", money("8.0"));
+    }
+
+    @Test
+    void unconfirmedOrdersHoldTheirCardsOnlyUntilTheConfirmationDeadline() {
+        String id = order(body("spaet@example.invalid", 3, 1)).statusCode(201).extract().path("id");
+        String token = confirmLink("spaet@example.invalid")[1];
+        given().header("Authorization", admin()).get("/api/admin/vorball/stats").then()
+            .body("ordersAwaitingEmail", equalTo(1)).body("pendingRevenue", money("0.0"))
+            .body("categories[0].unconfirmed", equalTo(3)).body("categories[0].remaining", equalTo(997))
+            .body("categories[1].unconfirmed", equalTo(1)).body("categories[1].remaining", equalTo(499));
+        given().header("Authorization", admin()).get("/api/admin/vorball/orders?status=awaiting_email").then()
+            .body("", hasSize(1)).body("[0].id", equalTo(id));
+
+        // Still within the 60 minutes: nothing happens.
+        assertEquals(List.of(), service.cancelOverdue(Instant.now().plusSeconds(59 * 60)));
+        assertEquals(List.of(id), service.cancelOverdue(Instant.now().plusSeconds(61 * 60)));
+        availability().body("categories[0].remaining", equalTo(1000)).body("categories[1].remaining", equalTo(500));
+
+        // The link of a cancelled order explains what happened.
+        verify(id, token).statusCode(409).body("code", equalTo("ORDER_CANCELLED"));
     }
 }

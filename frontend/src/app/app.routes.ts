@@ -61,9 +61,17 @@ export const presale: ResolveFn<boolean> = async (route: ActivatedRouteSnapshot)
 };
 
 /**
- * Vorball am Empire: its own stock and prices (independent of the Maturaball inventory).
+ * Vorball am Empire: its own stock and prices (independent of the Maturaball inventory). The
+ * confirmation link from the first mail (`#vorball?confirm=<ref>&t=<token>`) is confirmed here; the
+ * page then removes it from the address bar.
  */
-const vorball: ResolveFn<boolean> = () => inject(VorballStore).load();
+export const vorball: ResolveFn<boolean> = async (route: ActivatedRouteSnapshot) => {
+  const store = inject(VorballStore);
+  const id = route.queryParamMap.get('confirm');
+  const token = route.queryParamMap.get('t');
+  if (id && token) await store.confirm(id, token);
+  return store.load();
+};
 
 const adminOrders: ResolveFn<boolean> = () => inject(AdminStore).load();
 
@@ -145,6 +153,7 @@ export const routes: Routes = [
     // Separate event: loaded on demand, so the main shop's first load stays small.
     loadComponent: () => import('./pages/vorball.page').then((m) => m.VorballPage),
     title: 'Vorball · 27.02. im Empire · HTL Leonding',
+    runGuardsAndResolvers: 'paramsOrQueryParamsChange',
     resolve: { vorball },
   },
   { path: 'gallery', component: GalleryPage, title: 'Rückblick · HTL Leonding' },

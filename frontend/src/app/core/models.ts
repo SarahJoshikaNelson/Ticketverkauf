@@ -337,7 +337,8 @@ export interface VorballAvailability {
   categories: VorballCategory[];
 }
 
-export type VorballOrderStatus = 'awaiting_payment' | 'paid' | 'cancelled';
+/** `awaiting_email`: the confirmation link was mailed; payment details follow once it is clicked. */
+export type VorballOrderStatus = 'awaiting_email' | 'awaiting_payment' | 'paid' | 'cancelled';
 
 export interface VorballOrder {
   /** Reference code, e.g. `VORBALL-2026-7K3QX9` (also in the Verwendungszweck). */
@@ -357,9 +358,11 @@ export interface VorballOrder {
   paidAt?: string;
   paymentMethod?: PaymentMethod;
   pickedUpAt?: string;
-  /** Only while unpaid. */
+  /** Only while awaiting payment. */
   paymentDueAt?: string;
-  /** Transfer details while not cancelled. */
+  /** Only while the e-mail address is unconfirmed: the order is cancelled after it. */
+  confirmBy?: string;
+  /** Transfer details once the e-mail address is confirmed (and not cancelled). */
   payment?: Payment;
 }
 
@@ -378,6 +381,8 @@ export interface VorballStats {
   pendingRevenue: number;
   ordersPaid: number;
   ordersAwaitingPayment: number;
+  /** Orders whose e-mail address is not confirmed yet (not in `pendingRevenue`). */
+  ordersAwaitingEmail: number;
   ordersCancelled: number;
   ordersPickedUp: number;
   cardsPickedUp: number;
@@ -390,6 +395,8 @@ export interface VorballStats {
     capacity: number;
     paid: number;
     awaitingPayment: number;
+    /** Cards held by orders with an unconfirmed e-mail address. */
+    unconfirmed: number;
     remaining: number;
     paidRevenue: number;
     pendingRevenue: number;

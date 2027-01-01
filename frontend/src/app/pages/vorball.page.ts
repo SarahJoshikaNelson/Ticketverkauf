@@ -1,5 +1,7 @@
+import { Location } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { dateOnly, money } from '../core/format';
+import { ActivatedRoute } from '@angular/router';
+import { dateOnly, money, timeOnly } from '../core/format';
 import { ModalService } from '../core/modal.service';
 import { SessionService } from '../core/session.service';
 import { ToastService } from '../core/toast.service';
@@ -10,8 +12,9 @@ import { IconDirective } from '../layout/icon.directive';
 
 /**
  * Vorball am Empire (`#vorball`): a separate shop next to the Maturaball. Two kinds of physical
- * cards (Vorball-Ticket, Empire-Saison-Ticket) with live stock, a short form and the confirmation
- * with the reference code, bank transfer details and the pickup reminder. No login needed.
+ * cards (Vorball-Ticket, Empire-Saison-Ticket) with live stock and a short form. After ordering the
+ * page asks to confirm the e-mail address (link in the first mail); the confirmed order then shows the
+ * reference code, bank transfer details and the pickup reminder. No login needed.
  */
 @Component({
   selector: 'ball-vorball-page',
@@ -36,6 +39,11 @@ import { IconDirective } from '../layout/icon.directive';
           <svg ballIcon="info"></svg><span>{{ pickupHint }}</span>
         </div>
       </div>
+      @if (vorball.confirmError(); as err) {
+        <div class="notice vorball-confirm-error" role="alert">
+          <svg ballIcon="info"></svg><span>{{ err }}</span>
+        </div>
+      }
       @if (!vorball.availability()) {
         <div class="empty vorball-empty">
           Die Vorball-Karten konnten gerade nicht geladen werden.<br /><button
@@ -46,123 +54,169 @@ import { IconDirective } from '../layout/icon.directive';
           </button>
         </div>
       } @else if (vorball.lastOrder(); as o) {
-        <section class="panel status-card vorball-confirmation">
-          <div class="success-icon"><svg ballIcon="check"></svg></div>
-          <span class="eyebrow"
-            >Vorball-Reservierung · {{ vorball.dayMonth() }} im {{ vorball.venue() }}</span
-          >
-          <h1>Danke, {{ o.firstName }}!</h1>
-          <p>
-            Deine Reservierungsnummer:
-            <strong class="mono vorball-ref">{{ o.id }}</strong>. Alle Infos haben wir dir an
-            <strong>{{ o.email }}</strong> geschickt (bitte auch im Spam-Ordner nachsehen).
-          </p>
-          <div class="cart vorball-cart">
-            @if (o.quantityEvent > 0) {
-              <div class="cart-row">
-                <span class="cart-label"
-                  >{{ o.quantityEvent }} × Vorball-Ticket ({{ vorball.dayMonth() }})</span
-                ><span class="cart-price">{{ money(o.unitPriceEvent * o.quantityEvent) }}</span>
-              </div>
-            }
-            @if (o.quantitySeason > 0) {
-              <div class="cart-row">
-                <span class="cart-label">{{ o.quantitySeason }} × Empire-Saison-Ticket</span
-                ><span class="cart-price">{{ money(o.unitPriceSeason * o.quantitySeason) }}</span>
-              </div>
-            }
-            <div class="cart-row vorball-cart-total">
-              <span class="cart-label">Gesamt</span
-              ><span class="cart-price">{{ money(o.totalAmount) }}</span>
+        @if (o.status === 'awaiting_email') {
+          <section class="panel status-card vorball-confirmation vorball-awaiting-email">
+            <div class="success-icon"><svg ballIcon="mail"></svg></div>
+            <span class="eyebrow"
+              >Vorball-Reservierung · {{ vorball.dayMonth() }} im {{ vorball.venue() }}</span
+            >
+            <h1>Fast geschafft, {{ o.firstName }}!</h1>
+            <p>
+              Wir haben dir an <strong>{{ o.email }}</strong> einen Bestätigungslink geschickt.
+              Klick ihn an – erst dann ist deine Reservierung
+              <strong class="mono vorball-ref">{{ o.id }}</strong> verbindlich und du bekommst die
+              Zahlungsinformationen.
+            </p>
+            <div class="notice" role="status">
+              <svg ballIcon="clock"></svg>
+              Bitte bestätige
+              {{ o.confirmBy ? 'bis ' + time(o.confirmBy) + ' Uhr' : 'innerhalb einer Stunde' }} –
+              sonst wird die Reservierung automatisch storniert und die Karten sind wieder frei.
+              Keine E-Mail da? Bitte auch im Spam-Ordner nachsehen.
             </div>
-          </div>
-          @if (o.payment; as p) {
-            <h3>Überweisung</h3>
-            <dl class="review-list">
-              <dt>Empfänger</dt>
-              <dd class="copy-row">
-                <span>{{ p.recipient }}</span><button
-                  type="button"
-                  class="copy-btn"
-                  [class.done]="copied() === 'recipient'"
-                  (click)="copy('recipient', p.recipient)"
-                  aria-label="Empfänger kopieren"
-                >
-                  {{ copied() === 'recipient' ? 'Kopiert ✓' : 'Kopieren' }}
-                </button>
-              </dd>
-              <dt>IBAN</dt>
-              <dd class="copy-row">
-                <span class="mono">{{ ibanGroups(p.iban) }}</span><button
-                  type="button"
-                  class="copy-btn"
-                  [class.done]="copied() === 'iban'"
-                  (click)="copy('iban', p.iban)"
-                  aria-label="IBAN kopieren"
-                >
-                  {{ copied() === 'iban' ? 'Kopiert ✓' : 'Kopieren' }}
-                </button>
-              </dd>
-              <dt>BIC</dt>
-              <dd class="copy-row">
-                <span class="mono">{{ p.bic }}</span><button
-                  type="button"
-                  class="copy-btn"
-                  [class.done]="copied() === 'bic'"
-                  (click)="copy('bic', p.bic)"
-                  aria-label="BIC kopieren"
-                >
-                  {{ copied() === 'bic' ? 'Kopiert ✓' : 'Kopieren' }}
-                </button>
-              </dd>
-              <dt>Betrag</dt>
-              <dd class="copy-row">
-                <span>{{ money(p.amount) }}</span><button
-                  type="button"
-                  class="copy-btn"
-                  [class.done]="copied() === 'amount'"
-                  (click)="copy('amount', p.amount.toFixed(2).replace('.', ','))"
-                  aria-label="Betrag kopieren"
-                >
-                  {{ copied() === 'amount' ? 'Kopiert ✓' : 'Kopieren' }}
-                </button>
-              </dd>
-              <dt>Verwendungszweck</dt>
-              <dd class="copy-row">
-                <strong>{{ p.purpose }}</strong><button
-                  type="button"
-                  class="copy-btn"
-                  [class.done]="copied() === 'purpose'"
-                  (click)="copy('purpose', p.purpose)"
-                  aria-label="Verwendungszweck kopieren"
-                >
-                  {{ copied() === 'purpose' ? 'Kopiert ✓' : 'Kopieren' }}
-                </button>
-              </dd>
-              @if (o.paymentDueAt) {
-                <dt>Zahlbar bis</dt>
-                <dd>{{ dateOnly(o.paymentDueAt) }}</dd>
+            <div class="cart vorball-cart">
+              @if (o.quantityEvent > 0) {
+                <div class="cart-row">
+                  <span class="cart-label"
+                    >{{ o.quantityEvent }} × Vorball-Ticket ({{ vorball.dayMonth() }})</span
+                  ><span class="cart-price">{{ money(o.unitPriceEvent * o.quantityEvent) }}</span>
+                </div>
               }
-            </dl>
-            <div class="notice">
-              <svg ballIcon="wallet"></svg> Bitte überweise bis
-              {{ o.paymentDueAt ? dateOnly(o.paymentDueAt) : 'zum Fälligkeitsdatum' }} und gib den
-              Verwendungszweck genau so an. Nicht rechtzeitig bezahlte Reservierungen werden
-              automatisch storniert.
+              @if (o.quantitySeason > 0) {
+                <div class="cart-row">
+                  <span class="cart-label">{{ o.quantitySeason }} × Empire-Saison-Ticket</span
+                  ><span class="cart-price">{{ money(o.unitPriceSeason * o.quantitySeason) }}</span>
+                </div>
+              }
+              <div class="cart-row vorball-cart-total">
+                <span class="cart-label">Gesamt</span
+                ><span class="cart-price">{{ money(o.totalAmount) }}</span>
+              </div>
             </div>
-          }
-          <div class="notice vorball-notice">
-            <svg ballIcon="ticket"></svg
-            ><span
-              ><strong>{{ pickupShort }}</strong>
-              Sobald deine Überweisung da ist, bekommst du eine E-Mail und kannst deine Karten an
-              der HTL abholen. Bitte bring die Reservierungsnummer mit.
-            </span>
-          </div>
-          <button class="button light" (click)="vorball.newOrder()">
-            Weitere Karten reservieren
-          </button>
-        </section>
+            <button class="button light" (click)="vorball.newOrder()">
+              Weitere Karten reservieren
+            </button>
+          </section>
+        } @else {
+          <section class="panel status-card vorball-confirmation">
+            <div class="success-icon"><svg ballIcon="check"></svg></div>
+            <span class="eyebrow"
+              >Vorball-Reservierung · {{ vorball.dayMonth() }} im {{ vorball.venue() }}</span
+            >
+            <h1>Danke, {{ o.firstName }}!</h1>
+            <p>
+              Deine E-Mail-Adresse ist bestätigt, die Reservierung ist verbindlich. Deine
+              Reservierungsnummer:
+              <strong class="mono vorball-ref">{{ o.id }}</strong>. Alle Infos haben wir dir an
+              <strong>{{ o.email }}</strong> geschickt (bitte auch im Spam-Ordner nachsehen).
+            </p>
+            <div class="cart vorball-cart">
+              @if (o.quantityEvent > 0) {
+                <div class="cart-row">
+                  <span class="cart-label"
+                    >{{ o.quantityEvent }} × Vorball-Ticket ({{ vorball.dayMonth() }})</span
+                  ><span class="cart-price">{{ money(o.unitPriceEvent * o.quantityEvent) }}</span>
+                </div>
+              }
+              @if (o.quantitySeason > 0) {
+                <div class="cart-row">
+                  <span class="cart-label">{{ o.quantitySeason }} × Empire-Saison-Ticket</span
+                  ><span class="cart-price">{{ money(o.unitPriceSeason * o.quantitySeason) }}</span>
+                </div>
+              }
+              <div class="cart-row vorball-cart-total">
+                <span class="cart-label">Gesamt</span
+                ><span class="cart-price">{{ money(o.totalAmount) }}</span>
+              </div>
+            </div>
+            @if (o.payment; as p) {
+              <h3>Überweisung</h3>
+              <dl class="review-list">
+                <dt>Empfänger</dt>
+                <dd class="copy-row">
+                  <span>{{ p.recipient }}</span><button
+                    type="button"
+                    class="copy-btn"
+                    [class.done]="copied() === 'recipient'"
+                    (click)="copy('recipient', p.recipient)"
+                    aria-label="Empfänger kopieren"
+                  >
+                    {{ copied() === 'recipient' ? 'Kopiert ✓' : 'Kopieren' }}
+                  </button>
+                </dd>
+                <dt>IBAN</dt>
+                <dd class="copy-row">
+                  <span class="mono">{{ ibanGroups(p.iban) }}</span><button
+                    type="button"
+                    class="copy-btn"
+                    [class.done]="copied() === 'iban'"
+                    (click)="copy('iban', p.iban)"
+                    aria-label="IBAN kopieren"
+                  >
+                    {{ copied() === 'iban' ? 'Kopiert ✓' : 'Kopieren' }}
+                  </button>
+                </dd>
+                <dt>BIC</dt>
+                <dd class="copy-row">
+                  <span class="mono">{{ p.bic }}</span><button
+                    type="button"
+                    class="copy-btn"
+                    [class.done]="copied() === 'bic'"
+                    (click)="copy('bic', p.bic)"
+                    aria-label="BIC kopieren"
+                  >
+                    {{ copied() === 'bic' ? 'Kopiert ✓' : 'Kopieren' }}
+                  </button>
+                </dd>
+                <dt>Betrag</dt>
+                <dd class="copy-row">
+                  <span>{{ money(p.amount) }}</span><button
+                    type="button"
+                    class="copy-btn"
+                    [class.done]="copied() === 'amount'"
+                    (click)="copy('amount', p.amount.toFixed(2).replace('.', ','))"
+                    aria-label="Betrag kopieren"
+                  >
+                    {{ copied() === 'amount' ? 'Kopiert ✓' : 'Kopieren' }}
+                  </button>
+                </dd>
+                <dt>Verwendungszweck</dt>
+                <dd class="copy-row">
+                  <strong>{{ p.purpose }}</strong><button
+                    type="button"
+                    class="copy-btn"
+                    [class.done]="copied() === 'purpose'"
+                    (click)="copy('purpose', p.purpose)"
+                    aria-label="Verwendungszweck kopieren"
+                  >
+                    {{ copied() === 'purpose' ? 'Kopiert ✓' : 'Kopieren' }}
+                  </button>
+                </dd>
+                @if (o.paymentDueAt) {
+                  <dt>Zahlbar bis</dt>
+                  <dd>{{ dateOnly(o.paymentDueAt) }}</dd>
+                }
+              </dl>
+              <div class="notice">
+                <svg ballIcon="wallet"></svg> Bitte überweise bis
+                {{ o.paymentDueAt ? dateOnly(o.paymentDueAt) : 'zum Fälligkeitsdatum' }} und gib den
+                Verwendungszweck genau so an. Nicht rechtzeitig bezahlte Reservierungen werden
+                automatisch storniert.
+              </div>
+            }
+            <div class="notice vorball-notice">
+              <svg ballIcon="ticket"></svg
+              ><span
+                ><strong>{{ pickupShort }}</strong>
+                Sobald deine Überweisung da ist, bekommst du eine E-Mail und kannst deine Karten an
+                der HTL abholen. Bitte bring die Reservierungsnummer mit.
+              </span>
+            </div>
+            <button class="button light" (click)="vorball.newOrder()">
+              Weitere Karten reservieren
+            </button>
+          </section>
+        }
       } @else {
         <div class="booking-layout vorball-layout">
           <div class="booking-content">
@@ -257,7 +311,10 @@ import { IconDirective } from '../layout/icon.directive';
                     placeholder="du@example.at"
                     required
                     maxlength="180"
-                  /><small>Hierher schicken wir Zahlungsdaten und die Abholinfo.</small></label
+                  /><small
+                    >Hierher schicken wir den Bestätigungslink, danach Zahlungsdaten und
+                    Abholinfo.</small
+                  ></label
                 >
                 <label class="check-field"
                   ><input name="consent" type="checkbox" required /><span
@@ -325,6 +382,7 @@ export class VorballPage {
 
   readonly money = money;
   readonly dateOnly = dateOnly;
+  readonly time = timeOnly;
   readonly pickupHint = VORBALL_PICKUP_HINT;
   readonly pickupShort = VORBALL_PICKUP_SHORT;
   readonly copied = signal<string | null>(null);
@@ -352,6 +410,12 @@ export class VorballPage {
   });
 
   constructor() {
+    // The confirmation link was handled by the resolver: drop its token from the address bar (after
+    // the router has written the URL), so it is not shared by accident.
+    if (inject(ActivatedRoute).snapshot.queryParamMap.has('confirm')) {
+      const location = inject(Location);
+      setTimeout(() => location.replaceState('/vorball'));
+    }
     // Keep the counters fresh while the page is open.
     const poll = setInterval(() => {
       if (!this.vorball.busy() && !this.vorball.lastOrder()) void this.vorball.load();

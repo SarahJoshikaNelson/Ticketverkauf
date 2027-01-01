@@ -14,5 +14,13 @@ build/
 .env.*
 !.env.example
 
+# Databases (SQLite file incl. WAL side files): personal data, never commit
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+
 # Logs
 *.log

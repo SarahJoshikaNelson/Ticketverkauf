@@ -62,14 +62,21 @@ public class MailService {
         delivery.send(email, content);
     }
 
-    /** Vorball mail 1, rendered inside the order's transaction and sent after its commit. */
-    public MailTemplates.Content prepareVorballConfirmation(VorballOrder order) {
-        MailTemplates.Content content = templates.vorballConfirmation(order);
-        log(MailKind.VORBALL_ORDER, content.subject(), order.email, null);
+    /** Vorball mail 1 (confirm the e-mail address), rendered inside the order's transaction, sent after its commit. */
+    public MailTemplates.Content prepareVorballVerification(VorballOrder order) {
+        MailTemplates.Content content = templates.vorballVerification(order);
+        log(MailKind.VORBALL_VERIFY, content.subject(), order.email, null);
         return content;
     }
 
-    /** Vorball mail 2: "Zahlung erhalten – Karte abholbereit an der HTL". */
+    /** Vorball mail 2 (payment details), sent inside the confirmation's transaction: a failure rolls it back. */
+    public void sendVorballConfirmation(VorballOrder order) {
+        MailTemplates.Content content = templates.vorballConfirmation(order);
+        log(MailKind.VORBALL_ORDER, content.subject(), order.email, null);
+        delivery.send(order.email, content);
+    }
+
+    /** Vorball mail 3: "Zahlung erhalten – Karte abholbereit an der HTL". */
     public void sendVorballPaid(VorballOrder order) {
         MailTemplates.Content content = templates.vorballPaid(order);
         log(MailKind.VORBALL_PAID, content.subject(), order.email, null);

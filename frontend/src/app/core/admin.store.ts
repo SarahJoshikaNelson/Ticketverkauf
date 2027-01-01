@@ -17,7 +17,8 @@ import { ToastService } from './toast.service';
 
 export type AdminTab = 'overview' | 'orders' | 'seats' | 'presale' | 'vorball' | 'tools';
 /** Vorball order list views. */
-export type VorballView = 'all' | 'awaiting_payment' | 'paid' | 'pickup' | 'cancelled';
+export type VorballView =
+  'all' | 'awaiting_email' | 'awaiting_payment' | 'paid' | 'pickup' | 'cancelled';
 /** Order list views: all, paid, payment outstanding, e-mail unconfirmed, cancelled. */
 export type AdminView = 'all' | 'paid' | 'payment' | 'email' | 'cancelled';
 

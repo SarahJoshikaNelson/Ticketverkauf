@@ -111,7 +111,7 @@ class ConcurrencyTest {
             start.countDown();
             List<T> results = new ArrayList<>();
             for (Future<T> f : futures) {
-                // A deadlock would hang here until H2's 10 s lock timeout; finishing well within it is the point.
+                // A deadlock would hang here until SQLite's 15 s busy timeout; finishing well within it is the point.
                 results.add(f.get(30, TimeUnit.SECONDS));
             }
             return results;
@@ -206,7 +206,7 @@ class ConcurrencyTest {
         assertNoServerErrors(results);
         assertEquals(1, count(results, 201));
         assertEquals(THREADS - 1, results.stream().filter(r -> "SEAT_TAKEN".equals(r.code())).count());
-        assertTrue(millis < 8_000, "finished in " + millis + " ms, below the 10 s lock timeout (no deadlock wait)");
+        assertTrue(millis < 8_000, "finished in " + millis + " ms, below the 15 s busy timeout (no deadlock wait)");
         given().get("/api/inventory").then().body("occupiedSeats", hasSize(6));
     }
 
@@ -261,7 +261,7 @@ class ConcurrencyTest {
             .mapToLong(r -> r.body().path("standingQty").asLong()).sum();
         given().get("/api/inventory").then().body("occupiedSeats", hasSize(4))
             .body("standingReserved", org.hamcrest.Matchers.equalTo((int) standingTickets));
-        assertTrue(millis < 8_000, "finished in " + millis + " ms, below the 10 s lock timeout (no deadlock wait)");
+        assertTrue(millis < 8_000, "finished in " + millis + " ms, below the 15 s busy timeout (no deadlock wait)");
     }
 
     @Test

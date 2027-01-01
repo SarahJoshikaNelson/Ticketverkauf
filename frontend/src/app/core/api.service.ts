@@ -209,6 +209,14 @@ export class ApiService {
     );
   }
 
+  /** The confirmation link from the first Vorball mail (`#vorball?confirm=<ref>&t=<token>`). */
+  verifyVorballOrder(id: string, token: string): Promise<VorballOrder> {
+    const url = `${this.base}/vorball/orders/${encodeURIComponent(id)}/verify`;
+    return this.call(
+      firstValueFrom(this.http.post<VorballOrder>(url, {}, { params: { t: token } })),
+    );
+  }
+
   adminVorballOrders(): Promise<VorballOrder[]> {
     return this.call(
       firstValueFrom(this.http.get<VorballOrder[]>(`${this.base}/admin/vorball/orders`)),

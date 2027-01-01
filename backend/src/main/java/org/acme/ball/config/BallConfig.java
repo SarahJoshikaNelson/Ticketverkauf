@@ -136,6 +136,13 @@ public interface BallConfig {
         @WithDefault("10")
         int maxPerOrder();
 
+        /**
+         * Minutes to confirm the e-mail address; unconfirmed orders are cancelled after it and their cards
+         * are free again.
+         */
+        @WithDefault("60")
+        int confirmMinutes();
+
         /** Prefix of the reference code, e.g. {@code VORBALL-2026} → {@code VORBALL-2026-7K3QX9}. */
         @WithDefault("VORBALL-2026")
         String referencePrefix();

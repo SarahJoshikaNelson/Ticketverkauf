@@ -1,7 +1,6 @@
 package org.acme.ball.repository;
 
 import io.quarkus.hibernate.orm.panache.PanacheRepository;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
 import java.util.List;
@@ -39,18 +38,12 @@ public class VorballOrderRepository implements PanacheRepository<VorballOrder> {
         if (em.find(VorballStock.class, VorballStock.ID, LockModeType.PESSIMISTIC_WRITE) != null) {
             return;
         }
-        try {
-            QuarkusTransaction.requiringNew().run(() -> {
-                VorballStock row = new VorballStock();
-                row.id = VorballStock.ID;
-                getEntityManager().persist(row);
-            });
-        } catch (RuntimeException e) {
-            // created by a parallel request meanwhile (duplicate key); the lock below decides
-        }
-        if (em.find(VorballStock.class, VorballStock.ID, LockModeType.PESSIMISTIC_WRITE) == null) {
-            throw new IllegalStateException("vorball_stock row missing");
-        }
+        // SQLite serialises all write transactions (transaction_mode=IMMEDIATE): nobody else can
+        // create the row meanwhile, so it is created inside this transaction.
+        VorballStock row = new VorballStock();
+        row.id = VorballStock.ID;
+        em.persist(row);
+        em.flush();
     }
 
     /** Event / season cards held by non-cancelled orders: {@code [event, season]}. */
@@ -86,5 +79,9 @@ public class VorballOrderRepository implements PanacheRepository<VorballOrder> {
 
     public List<VorballOrder> awaitingPayment() {
         return list("status", VorballOrderStatus.AWAITING_PAYMENT);
+    }
+
+    public List<VorballOrder> awaitingEmail() {
+        return list("status", VorballOrderStatus.AWAITING_EMAIL);
     }
 }

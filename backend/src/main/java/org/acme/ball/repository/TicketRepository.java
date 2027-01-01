@@ -1,7 +1,6 @@
 package org.acme.ball.repository;
 
 import io.quarkus.hibernate.orm.panache.PanacheRepository;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
@@ -76,20 +75,14 @@ public class TicketRepository implements PanacheRepository<Ticket> {
         var em = getEntityManager();
         TicketCounter counter = em.find(TicketCounter.class, id, LockModeType.PESSIMISTIC_WRITE);
         if (counter == null) {
-            try {
-                QuarkusTransaction.requiringNew().run(() -> {
-                    TicketCounter row = new TicketCounter();
-                    row.id = id;
-                    row.nextNumber = start;
-                    getEntityManager().persist(row);
-                });
-            } catch (RuntimeException e) {
-                // created by a parallel request meanwhile (duplicate key); the lock below decides
-            }
-            counter = em.find(TicketCounter.class, id, LockModeType.PESSIMISTIC_WRITE);
-            if (counter == null) {
-                throw new IllegalStateException("ticket_counter row " + id + " missing");
-            }
+            // SQLite serialises all write transactions (transaction_mode=IMMEDIATE), so no parallel
+            // request can create the row meanwhile: it is created inside this transaction, and a
+            // rolled-back payment removes it again.
+            counter = new TicketCounter();
+            counter.id = id;
+            counter.nextNumber = start;
+            em.persist(counter);
+            em.flush();
         }
         if (counter.nextNumber < start) {
             counter.nextNumber = start;

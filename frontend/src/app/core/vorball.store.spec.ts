@@ -133,4 +133,53 @@ describe('VorballStore (Vorball am Empire)', () => {
     expect(store.lastOrder()).toBeNull();
     expect(TestBed.inject(ToastService)).toBeTruthy();
   });
+
+  it('confirms the e-mail address from the link and then shows the payment details', async () => {
+    const confirmed = {
+      id: 'VORBALL-2026-ABC234',
+      firstName: 'Vera',
+      lastName: 'Vorball',
+      email: 'v@example.invalid',
+      quantityEvent: 1,
+      quantitySeason: 0,
+      unitPriceEvent: 8,
+      unitPriceSeason: 10,
+      totalAmount: 8,
+      status: 'awaiting_payment',
+      pickedUp: false,
+      createdAt: '2027-01-02T10:00:00Z',
+      paymentDueAt: '2027-01-09T22:59:59Z',
+    } as VorballOrder;
+    const done = store.confirm('VORBALL-2026-ABC234', 'tok-1');
+    const req = http.expectOne((r) => r.url.endsWith('/vorball/orders/VORBALL-2026-ABC234/verify'));
+    expect(req.request.method).toBe('POST');
+    expect(req.request.params.get('t')).toBe('tok-1');
+    req.flush(confirmed);
+    await done;
+    expect(store.lastOrder()?.status).toBe('awaiting_payment');
+    expect(store.confirmError()).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem('ball-vorball-last-order')!).status).toBe(
+      'awaiting_payment',
+    );
+  });
+
+  it('explains an invalid or cancelled confirmation link', async () => {
+    let done = store.confirm('VORBALL-2026-NOPE99', 'wrong');
+    http
+      .expectOne((r) => r.url.endsWith('/verify'))
+      .flush({ code: 'NOT_FOUND', message: 'x' }, { status: 404, statusText: 'Not Found' });
+    await done;
+    expect(store.confirmError()).toContain('ungültig');
+    expect(store.lastOrder()).toBeNull();
+
+    done = store.confirm('VORBALL-2026-ABC234', 'tok-1');
+    http
+      .expectOne((r) => r.url.endsWith('/verify'))
+      .flush(
+        { code: 'ORDER_CANCELLED', message: 'Diese Vorball-Reservierung wurde storniert.' },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await done;
+    expect(store.confirmError()).toBe('Diese Vorball-Reservierung wurde storniert.');
+  });
 });

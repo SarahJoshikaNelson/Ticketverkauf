@@ -278,6 +278,7 @@ export function ordersCsv(orders: Order[], halls: string[]): string {
 export function vorballCsv(orders: VorballOrder[]): string {
   const euro = (v: number) => v.toFixed(2).replace('.', ',');
   const status: Record<VorballOrder['status'], string> = {
+    awaiting_email: 'Wartet auf Mail',
     awaiting_payment: 'Überweisung offen',
     paid: 'Bezahlt',
     cancelled: 'Storniert',

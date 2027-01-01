@@ -19,8 +19,9 @@ export const VORBALL_PICKUP_SHORT =
 /**
  * Vorball am Empire: a shop of its own next to the Maturaball (separate stock, prices and orders).
  * Payment is by bank transfer only. The availability is a hint; the server checks the stock and
- * computes every price. The last order of this tab is kept in sessionStorage, so the confirmation
- * survives a reload.
+ * computes every price. An order first waits for the e-mail confirmation (link in the first mail,
+ * `#vorball?confirm=<ref>&t=<token>`); only then the payment details are shown and mailed. The last
+ * order of this tab is kept in sessionStorage, so the confirmation survives a reload.
  */
 @Injectable({ providedIn: 'root' })
 export class VorballStore {
@@ -33,6 +34,8 @@ export class VorballStore {
   readonly lastOrder = signal<VorballOrder | null>(readLastOrder());
   /** Friendly explanation after the stock ran out meanwhile. */
   readonly conflict = signal<string | null>(null);
+  /** Why the confirmation link did not work (unknown, cancelled, backend unreachable). */
+  readonly confirmError = signal<string | null>(null);
   private idempotencyKey: string | null = null;
   private idempotentBody: string | null = null;
 
@@ -118,9 +121,32 @@ export class VorballStore {
     }
   }
 
+  /**
+   * The confirmation link from the first mail: confirms the e-mail address, then the page shows the
+   * payment details. Never rejects (used by the route resolver).
+   */
+  async confirm(id: string, token: string): Promise<void> {
+    this.confirmError.set(null);
+    try {
+      const order = await this.api.verifyVorballOrder(id, token);
+      this.lastOrder.set(order);
+      writeLastOrder(order);
+    } catch (err) {
+      const e = ApiError.from(err);
+      this.confirmError.set(
+        e.status === 0
+          ? NETWORK_ERROR_MESSAGE
+          : e.status === 404
+            ? 'Dieser Bestätigungslink ist ungültig. Bitte öffne den Link direkt aus der E-Mail.'
+            : e.message,
+      );
+    }
+  }
+
   /** Back from the confirmation to the selection. */
   newOrder(): void {
     this.lastOrder.set(null);
+    this.confirmError.set(null);
     writeLastOrder(null);
   }
 }

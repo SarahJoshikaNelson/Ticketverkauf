@@ -14,7 +14,8 @@ import java.time.Instant;
 
 /**
  * An order for the Vorball at the Empire: physical cards only (no digital ticket, no QR code), picked
- * up at HTL Leonding after payment. Completely separate from the Maturaball's {@link TicketOrder}:
+ * up at HTL Leonding after payment. The e-mail address is confirmed by a link before the payment
+ * details are sent. Completely separate from the Maturaball's {@link TicketOrder}:
  * its own stock (event 1000 / season 500), prices and revenue. Every non-cancelled order holds its cards.
  */
 @Entity
@@ -81,6 +82,17 @@ public class VorballOrder extends PanacheEntityBase {
 
     @Column(name = "idempotency_key", unique = true, length = 100)
     public String idempotencyKey;
+
+    /**
+     * Secret of the confirmation link in the first mail ({@code #vorball?confirm=<ref>&t=<token>}). Never in
+     * an API response: only whoever reads the mail can confirm the address.
+     */
+    @Column(name = "access_token", length = 36)
+    public String accessToken;
+
+    /** When the buyer confirmed the e-mail address (then the payment mail is sent). */
+    @Column(name = "email_confirmed_at")
+    public Instant emailConfirmedAt;
 
     public int quantity() {
         return quantityEvent + quantitySeason;

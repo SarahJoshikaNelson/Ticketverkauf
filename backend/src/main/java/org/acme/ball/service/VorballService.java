@@ -5,12 +5,16 @@ import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.security.SecureRandom;
 import java.util.regex.Pattern;
 import org.acme.ball.config.BallConfig;
@@ -33,7 +37,9 @@ import org.acme.ball.repository.VorballOrderRepository;
  * atomic step and nothing is oversold. Prices are always computed here from {@code ball.vorball.*}.
  * Payment is by bank transfer only: the committee matches the transfer (Verwendungszweck = name +
  * reference code) and marks the order paid.
- * Lifecycle: AWAITING_PAYMENT → PAID (→ picked up), or CANCELLED (frees the cards).
+ * Lifecycle: AWAITING_EMAIL (confirmation link mailed) → AWAITING_PAYMENT (address confirmed, payment
+ * details mailed) → PAID (→ picked up), or CANCELLED (frees the cards). Unconfirmed orders hold their cards
+ * for {@code confirm-minutes} (60), unpaid ones until the payment deadline.
  */
 @ApplicationScoped
 public class VorballService {
@@ -90,10 +96,10 @@ public class VorballService {
     }
 
     /**
-     * Places an order and e-mails the confirmation with the payment details. The order is committed
-     * first (releasing the stock lock before the slow SMTP call); if the mail then fails, the order is
-     * cancelled again (its cards are free) and the caller gets the mail error. A repeated
-     * {@code Idempotency-Key} returns the original order.
+     * Places an order and e-mails the link to confirm the address (the payment details follow once it is
+     * confirmed, see {@link #verify}). The order is committed first (releasing the stock lock before the
+     * slow SMTP call); if the mail then fails, the order is cancelled again (its cards are free) and the
+     * caller gets the mail error. A repeated {@code Idempotency-Key} returns the original order.
      */
     public VorballOrderDto create(CreateVorballOrderRequest req, String idempotencyKey) {
         delivery.requireReady();
@@ -185,11 +191,37 @@ public class VorballService {
         order.unitPriceSeason = config.priceSeason();
         order.totalAmount = config.priceEvent().multiply(BigDecimal.valueOf(event))
             .add(config.priceSeason().multiply(BigDecimal.valueOf(season)));
-        order.status = VorballOrderStatus.AWAITING_PAYMENT;
+        order.status = VorballOrderStatus.AWAITING_EMAIL;
         order.createdAt = now;
         order.idempotencyKey = idempotencyKey;
+        order.accessToken = UUID.randomUUID().toString();
         orders.persist(order);
-        return new Placed(toDto(order), order, mail.prepareVorballConfirmation(order));
+        return new Placed(toDto(order), order, mail.prepareVorballVerification(order));
+    }
+
+    /**
+     * The link from mail 1 ({@code #vorball?confirm=<ref>&t=<token>}): confirms the e-mail address and
+     * sends the payment details (inside this transaction, so a failed mail leaves the order unconfirmed).
+     * Clicking the link again returns the order unchanged. A wrong token answers 404, like an unknown
+     * reference, so a guessed reference code reveals nothing.
+     */
+    @Transactional
+    public VorballOrderDto verify(String code, String token) {
+        String c = code == null ? "" : code.strip().toUpperCase(Locale.ROOT);
+        VorballOrder order = orders.findByCodeForUpdate(c)
+            .filter(o -> o.accessToken != null && token != null && MessageDigest.isEqual(
+                o.accessToken.getBytes(StandardCharsets.UTF_8), token.strip().getBytes(StandardCharsets.UTF_8)))
+            .orElseThrow(() -> ApiException.notFound("Diese Vorball-Reservierung wurde nicht gefunden."));
+        if (order.status == VorballOrderStatus.CANCELLED) {
+            throw ApiException.conflict("ORDER_CANCELLED", "Diese Vorball-Reservierung wurde storniert – zum "
+                + "Beispiel weil sie nicht rechtzeitig bestätigt wurde. Bitte reserviere einfach neu.");
+        }
+        if (order.status == VorballOrderStatus.AWAITING_EMAIL) {
+            order.status = VorballOrderStatus.AWAITING_PAYMENT;
+            order.emailConfirmedAt = Instant.now();
+            mail.sendVorballConfirmation(order);
+        }
+        return toDto(order);
     }
 
     private static String left(String name, long left) {
@@ -212,6 +244,10 @@ public class VorballService {
         }
         if (order.status == VorballOrderStatus.PAID) {
             throw ApiException.conflict("ALREADY_PROCESSED", "Diese Vorball-Bestellung ist bereits bezahlt.");
+        }
+        if (order.status == VorballOrderStatus.AWAITING_EMAIL) {
+            throw ApiException.conflict("EMAIL_NOT_CONFIRMED",
+                "Die E-Mail-Adresse dieser Vorball-Bestellung ist noch nicht bestätigt.");
         }
         order.status = VorballOrderStatus.PAID;
         order.paidAt = Instant.now();
@@ -248,10 +284,21 @@ public class VorballService {
         return toDto(order);
     }
 
-    /** Cancels orders not paid within the payment deadline; returns their codes. */
+    /**
+     * Cancels orders whose e-mail address was not confirmed within {@code confirm-minutes} and orders not
+     * paid within the payment deadline; returns their codes.
+     */
     @Transactional
     public List<String> cancelOverdue(Instant now) {
         List<String> cancelled = new ArrayList<>();
+        for (VorballOrder o : orders.awaitingEmail()) {
+            if (now.isAfter(confirmBy(o))) {
+                o.status = VorballOrderStatus.CANCELLED;
+                o.cancelledAt = now;
+                o.idempotencyKey = null;
+                cancelled.add(o.referenceCode);
+            }
+        }
         for (VorballOrder o : orders.awaitingPayment()) {
             if (now.isAfter(payment.dueAt(o.createdAt))) {
                 o.status = VorballOrderStatus.CANCELLED;
@@ -260,7 +307,8 @@ public class VorballService {
             }
         }
         if (!cancelled.isEmpty()) {
-            Log.infof("Vorball: %d unbezahlte Bestellungen nach Ablauf der Zahlungsfrist storniert", cancelled.size());
+            Log.infof("Vorball: %d nicht bestätigte oder unbezahlte Bestellungen nach Fristablauf storniert",
+                cancelled.size());
         }
         return cancelled;
     }
@@ -270,9 +318,11 @@ public class VorballService {
         List<VorballOrder> all = orders.listAll();
         BigDecimal paidRevenue = BigDecimal.ZERO;
         BigDecimal pendingRevenue = BigDecimal.ZERO;
-        int paid = 0, awaiting = 0, cancelled = 0, pickedUpOrders = 0, cardsPickedUp = 0, cardsToHandOut = 0;
-        int[] eventCounts = new int[2];
-        int[] seasonCounts = new int[2];
+        int paid = 0, awaiting = 0, unconfirmed = 0, cancelled = 0, pickedUpOrders = 0, cardsPickedUp = 0,
+            cardsToHandOut = 0;
+        // [paid, awaiting payment, awaiting e-mail confirmation]
+        int[] eventCounts = new int[3];
+        int[] seasonCounts = new int[3];
         BigDecimal[] eventRevenue = {BigDecimal.ZERO, BigDecimal.ZERO};
         BigDecimal[] seasonRevenue = {BigDecimal.ZERO, BigDecimal.ZERO};
         for (VorballOrder o : all) {
@@ -294,6 +344,13 @@ public class VorballService {
                     awaiting++;
                     pendingRevenue = pendingRevenue.add(o.totalAmount);
                 }
+                case AWAITING_EMAIL -> {
+                    // holds its cards, but is not expected revenue until the address is confirmed
+                    unconfirmed++;
+                    eventCounts[2] += o.quantityEvent;
+                    seasonCounts[2] += o.quantitySeason;
+                    continue;
+                }
                 default -> {
                     cancelled++;
                     continue;
@@ -304,14 +361,15 @@ public class VorballService {
             eventRevenue[i] = eventRevenue[i].add(o.unitPriceEvent.multiply(BigDecimal.valueOf(o.quantityEvent)));
             seasonRevenue[i] = seasonRevenue[i].add(o.unitPriceSeason.multiply(BigDecimal.valueOf(o.quantitySeason)));
         }
-        return new VorballStatsDto(money(paidRevenue), money(pendingRevenue), paid, awaiting, cancelled, pickedUpOrders,
-            cardsPickedUp, cardsToHandOut, List.of(
+        return new VorballStatsDto(money(paidRevenue), money(pendingRevenue), paid, awaiting, unconfirmed, cancelled,
+            pickedUpOrders, cardsPickedUp, cardsToHandOut, List.of(
                 new VorballStatsDto.Category(EVENT, EVENT_NAME, config.priceEvent(), config.capacityEvent(),
-                    eventCounts[0], eventCounts[1], Math.max(0, config.capacityEvent() - eventCounts[0] - eventCounts[1]),
+                    eventCounts[0], eventCounts[1], eventCounts[2],
+                    Math.max(0, config.capacityEvent() - eventCounts[0] - eventCounts[1] - eventCounts[2]),
                     money(eventRevenue[0]), money(eventRevenue[1])),
                 new VorballStatsDto.Category(SEASON, SEASON_NAME, config.priceSeason(), config.capacitySeason(),
-                    seasonCounts[0], seasonCounts[1],
-                    Math.max(0, config.capacitySeason() - seasonCounts[0] - seasonCounts[1]),
+                    seasonCounts[0], seasonCounts[1], seasonCounts[2],
+                    Math.max(0, config.capacitySeason() - seasonCounts[0] - seasonCounts[1] - seasonCounts[2]),
                     money(seasonRevenue[0]), money(seasonRevenue[1]))));
     }
 
@@ -328,6 +386,11 @@ public class VorballService {
 
     public Instant dueAt(VorballOrder order) {
         return payment.dueAt(order.createdAt);
+    }
+
+    /** Until then the e-mail address must be confirmed. */
+    public Instant confirmBy(VorballOrder order) {
+        return order.createdAt.plus(Duration.ofMinutes(config.confirmMinutes()));
     }
 
     /** {@code 27.02.} */
@@ -350,7 +413,7 @@ public class VorballService {
                 return s;
             }
         }
-        throw ApiException.badRequest("INVALID_STATUS", "Status muss awaiting_payment, paid oder cancelled sein.");
+        throw ApiException.badRequest("INVALID_STATUS", "Status muss awaiting_email, awaiting_payment, paid oder cancelled sein.");
     }
 
     private String newCode() {
@@ -371,11 +434,15 @@ public class VorballService {
 
     public VorballOrderDto toDto(VorballOrder o) {
         boolean open = o.status == VorballOrderStatus.AWAITING_PAYMENT;
+        boolean unconfirmed = o.status == VorballOrderStatus.AWAITING_EMAIL;
+        // Payment details only after the e-mail confirmation (they are what mail 2 delivers).
+        boolean payable = open || o.status == VorballOrderStatus.PAID;
         return new VorballOrderDto(o.referenceCode, o.firstName, o.lastName, o.email, o.quantityEvent, o.quantitySeason,
             o.unitPriceEvent, o.unitPriceSeason, money(o.totalAmount), o.status, o.pickedUp, Timestamps.format(o.createdAt),
             o.paidAt == null ? null : Timestamps.format(o.paidAt), o.paymentMethod,
             o.pickedUpAt == null ? null : Timestamps.format(o.pickedUpAt),
             open ? Timestamps.format(dueAt(o)) : null,
-            o.status == VorballOrderStatus.CANCELLED ? null : paymentDetails(o));
+            unconfirmed ? Timestamps.format(confirmBy(o)) : null,
+            payable ? paymentDetails(o) : null);
     }
 }

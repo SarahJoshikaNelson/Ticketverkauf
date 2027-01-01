@@ -1,10 +1,10 @@
 -- Base data (prices, halls, seats, committee accounts). Hibernate runs this script after creating
 -- the schema. There are no sample bookings: only real orders appear in the system.
--- Seed rows use ids below 1000 (seats below 2000); identity columns are restarted above them at the end.
+-- SQLite syntax. Seed rows use fixed ids; generated ids continue after the highest id of each table.
 
 -- Ticket categories: a standard ticket (admission without a seat) and the seat upgrade
-INSERT INTO ticket_category (id, type, name, price, quota) VALUES (1, 'STANDING', 'Standard-Ticket', 28.00, 2000);
-INSERT INTO ticket_category (id, type, name, price, quota) VALUES (2, 'SEATED', 'Sitzplatz', 20.00, 802);
+INSERT INTO ticket_category (id, type, name, price, quota) VALUES (1, 'STANDING', 'Standard-Ticket', '28.00', 2000);
+INSERT INTO ticket_category (id, type, name, price, quota) VALUES (2, 'SEATED', 'Sitzplatz', '20.00', 802);
 
 -- Halls and tables from the Palais seat plans (Sitzpläne.pdf, Ballbestuhlung PDFs): 834 seats,
 -- 802 for sale; only rooms with ball tables. table_number is the venue's number (final
@@ -97,14 +97,8 @@ INSERT INTO ball_table (id, hall_index, hall_name, table_number, label, sellable
 -- Committee accounts for the admin area (the admin endpoints are not protected yet)
 
 -- Seats: one row per seat of every table for sale, all free
-INSERT INTO seat (id, table_id, seat_number, status, reserved_until, held_by_order_id, version) SELECT ROW_NUMBER() OVER (ORDER BY t.id, r.X), t.id, r.X, 'FREE', NULL, NULL, 0 FROM ball_table t JOIN SYSTEM_RANGE(1, 40) r ON r.X <= t.seats_top + t.seats_right + t.seats_bottom + t.seats_left WHERE t.sellable;
+INSERT INTO seat (id, table_id, seat_number, status, reserved_until, held_by_order_id, version) WITH RECURSIVE r(X) AS (SELECT 1 UNION ALL SELECT X + 1 FROM r WHERE X < 40) SELECT ROW_NUMBER() OVER (ORDER BY t.id, r.X), t.id, r.X, 'FREE', NULL, NULL, 0 FROM ball_table t JOIN r ON r.X <= t.seats_top + t.seats_right + t.seats_bottom + t.seats_left WHERE t.sellable;
 
 -- Ticket numbers (000001…) come from the ticket_counter rows, created on first use with the
 -- range starts from ball.tickets.* (printed cards 000001–001000, digital-only from 001001).
 
--- Generated ids start above the seed rows
-ALTER TABLE ticket_category ALTER COLUMN id RESTART WITH 1000;
-ALTER TABLE ball_table ALTER COLUMN id RESTART WITH 1000;
-ALTER TABLE seat ALTER COLUMN id RESTART WITH 2000;
-ALTER TABLE ticket_order ALTER COLUMN id RESTART WITH 1000;
-ALTER TABLE ticket ALTER COLUMN id RESTART WITH 1000;

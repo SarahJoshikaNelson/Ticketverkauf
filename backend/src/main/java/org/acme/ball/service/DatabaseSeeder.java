@@ -1,6 +1,6 @@
 package org.acme.ball.service;
 
-import io.quarkus.arc.profile.IfBuildProfile;
+import io.quarkus.arc.profile.UnlessBuildProfile;
 import io.quarkus.logging.Log;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -15,19 +15,18 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Dev mode only ({@code mvn quarkus:dev}): the database is a file under {@code backend/data/} with
- * schema strategy {@code update}, so orders survive restarts and live reloads. Hibernate does not run
- * {@code import.sql} in that mode, so this seeds the base data (categories, halls, seats, ticket
- * counter) once, when the database is still empty. Tests and production keep the in-memory database
- * that is rebuilt from {@code import.sql} on every start.
+ * Dev mode and production: the database is the SQLite file {@code DB_FILE} with schema strategy
+ * {@code update}, so orders survive restarts. Hibernate does not run {@code import.sql} in that mode, so
+ * this seeds the base data (categories, halls, seats) once, when the database is still empty. Tests
+ * rebuild their own database from {@code import.sql} on every start.
  */
-@IfBuildProfile("dev")
+@UnlessBuildProfile("test")
 @ApplicationScoped
-public class DevDatabaseSeeder {
+public class DatabaseSeeder {
 
     private final EntityManager em;
 
-    public DevDatabaseSeeder(EntityManager em) {
+    public DatabaseSeeder(EntityManager em) {
         this.em = em;
     }
 
@@ -40,7 +39,7 @@ public class DevDatabaseSeeder {
         }
         List<String> statements = statements(readImportSql());
         statements.forEach(sql -> em.createNativeQuery(sql).executeUpdate());
-        Log.infof("Dev-Datenbank war leer: %d Zeilen aus import.sql angelegt (backend/data/)", statements.size());
+        Log.infof("Datenbank war leer: %d Anweisungen aus import.sql ausgeführt", statements.size());
     }
 
     /** One statement per {@code ;}, without {@code --} comment lines. */
@@ -51,8 +50,8 @@ public class DevDatabaseSeeder {
             .map(String::strip).filter(s -> !s.isEmpty()).toList();
     }
 
-    private static String readImportSql() {
-        try (InputStream in = DevDatabaseSeeder.class.getClassLoader().getResourceAsStream("import.sql")) {
+    static String readImportSql() {
+        try (InputStream in = DatabaseSeeder.class.getClassLoader().getResourceAsStream("import.sql")) {
             if (in == null) {
                 throw new IllegalStateException("import.sql not found");
             }

@@ -2,4 +2,6 @@ target/
 .idea/
 *.iml
 .vscode/
-data/
+# database directory: only the placeholder is committed (the app needs the folder to exist)
+data/*
+!data/.gitkeep

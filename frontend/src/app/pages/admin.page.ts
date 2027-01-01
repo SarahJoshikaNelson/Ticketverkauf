@@ -532,7 +532,12 @@ type SeatState = { order: Order; status: OrderStatus };
                     <svg ballIcon="clock"></svg>
                     <span class="metric-label">Überweisung offen</span>
                     <strong>{{ money(v.pendingRevenue) }}</strong>
-                    <small>{{ orders(v.ordersAwaitingPayment) }}</small>
+                    <small
+                      >{{ orders(v.ordersAwaitingPayment) }}
+                      @if (v.ordersAwaitingEmail > 0) {
+                        · {{ v.ordersAwaitingEmail }} warten auf Mail
+                      }
+                    </small>
                   </article>
                   <article class="metric kpi">
                     <svg ballIcon="ticket"></svg>
@@ -666,6 +671,7 @@ type SeatState = { order: Order; status: OrderStatus };
                           <td>
                             <span
                               class="badge"
+                              [class.email]="o.status === 'awaiting_email'"
                               [class.payment]="o.status === 'awaiting_payment'"
                               [class.paid]="o.status === 'paid'"
                               [class.cancelled]="o.status === 'cancelled'"
@@ -939,20 +945,28 @@ export class AdminPage {
   readonly vorballViews: { id: VorballView; label: string }[] = [
     { id: 'all', label: 'Alle' },
     { id: 'awaiting_payment', label: 'Überweisung offen' },
+    { id: 'awaiting_email', label: 'Wartet auf Mail' },
     { id: 'paid', label: 'Bezahlt' },
     { id: 'pickup', label: 'Abholung offen' },
     { id: 'cancelled', label: 'Storniert' },
   ];
 
   vorballStatus(status: VorballOrderStatus): string {
-    return { awaiting_payment: 'Überweisung offen', paid: 'Bezahlt', cancelled: 'Storniert' }[
-      status
-    ];
+    return {
+      awaiting_email: 'Wartet auf Mail',
+      awaiting_payment: 'Überweisung offen',
+      paid: 'Bezahlt',
+      cancelled: 'Storniert',
+    }[status];
   }
 
   /** What still has to happen with a Vorball order, in a few words. */
   vorballMissing(o: VorballOrder): string {
     switch (o.status) {
+      case 'awaiting_email':
+        return o.confirmBy
+          ? `E-Mail-Bestätigung fehlt · bis ${this.time(o.confirmBy)} Uhr`
+          : 'E-Mail-Bestätigung fehlt';
       case 'awaiting_payment':
         return o.paymentDueAt
           ? `Überweisung fehlt · fällig bis ${dateOnly(o.paymentDueAt)}`

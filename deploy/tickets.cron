@@ -1,0 +1,9 @@
+# /etc/cron.d/tickets  (copy without file extension, owner root, mode 644)
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Hourly backup (.db + CSV, Discord upload), 14 days kept. Runs as the service user, so SQLite never
+# leaves root-owned -wal/-shm files next to the database that the app could not open.
+0 * * * * tickets /opt/tickets/scripts/backup-tickets.sh >> /var/log/tickets-backup.log 2>&1
+# Every 5 minutes: app reachable? enough disk space? (root: it may restart the service)
+*/5 * * * * root /opt/tickets/scripts/check-tickets.sh >> /var/log/tickets-check.log 2>&1

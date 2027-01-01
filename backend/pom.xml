@@ -44,9 +44,21 @@
       <groupId>io.quarkus</groupId>
       <artifactId>quarkus-hibernate-orm-panache</artifactId>
     </dependency>
+    <!-- SQLite: a single database file (DB_FILE, default data/tickets.db). No Quarkus JDBC extension
+         exists for it, so the datasource is db-kind "other" with the Xerial driver and Hibernate's
+         community SQLite dialect (version managed by the Quarkus BOM). -->
     <dependency>
       <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-jdbc-h2</artifactId>
+      <artifactId>quarkus-agroal</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.xerial</groupId>
+      <artifactId>sqlite-jdbc</artifactId>
+      <version>3.55.0.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.hibernate.orm</groupId>
+      <artifactId>hibernate-community-dialects</artifactId>
     </dependency>
     <dependency>
       <groupId>io.quarkus</groupId>

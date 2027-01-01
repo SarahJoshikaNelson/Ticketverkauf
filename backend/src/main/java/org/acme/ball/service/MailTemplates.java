@@ -291,6 +291,7 @@ public class MailTemplates {
 
     // ---- Vorball am Empire (separate event, physical cards only) ---------------------------------
 
+    public static final String VORBALL_VERIFY_SUBJECT = "Bitte bestätige deine Vorball-Reservierung – Vorball im Empire";
     public static final String VORBALL_ORDER_SUBJECT = "Deine Vorball-Reservierung – Vorball im Empire";
     public static final String VORBALL_PAID_SUBJECT = "Zahlung erhalten – Karte abholbereit an der HTL (Vorball)";
     /** The rule every Vorball mail repeats. */
@@ -348,7 +349,51 @@ public class MailTemplates {
         return t.toString();
     }
 
-    /** Vorball mail 1: reservation, payment details (with GiroCode) and deadline, pickup rule. */
+    /** The confirmation link of Vorball mail 1: {@code <public url>/#vorball?confirm=<ref>&t=<token>}. */
+    public String vorballConfirmLink(VorballOrder o) {
+        return link("vorball?confirm=" + enc(o.referenceCode) + "&t=" + enc(o.accessToken));
+    }
+
+    /** Vorball mail 1: confirm the e-mail address (only then the payment details follow). */
+    public Content vorballVerification(VorballOrder o) {
+        String link = vorballConfirmLink(o);
+        String cta = "E-Mail-Adresse bestätigen & Karten reservieren";
+        int minutes = config.vorball().confirmMinutes();
+        String until = TIME.format(o.createdAt.plus(java.time.Duration.ofMinutes(minutes)));
+        String hint = "Bitte bestätige innerhalb von " + minutes + " Minuten (bis " + until + " Uhr) – sonst wird "
+            + "die Reservierung automatisch storniert und die Karten sind wieder frei.";
+        String event = "Vorball am " + vorballDay() + " im " + config.vorball().venue();
+        String html = card(vorballBadge()
+            + h1("Fast geschafft, " + esc(o.firstName) + ".")
+            + p("Bestätige kurz deine E-Mail-Adresse – dann ist deine Reservierung für den <b style=\"color:" + INK
+                + "\">" + esc(event) + "</b> verbindlich und wir schicken dir die Zahlungsinformationen. "
+                + "Achtung: Das ist der <b style=\"color:" + INK + "\">Vorball</b> – nicht der Maturaball.")
+            + button(link, cta)
+            + muted(esc(hint), "0 0 6px")
+            + muted("Alternativ kannst du <a href=\"" + esc(link) + "\" style=\"color:" + MUTED
+                + "\">deine Reservierung hier bestätigen</a>.", "0")
+            + label("Deine Reservierung · " + esc(o.referenceCode))
+            + vorballPositions(o)
+            + vorballPickupBox()
+            + muted("Du hast nichts reserviert? Dann ignoriere diese E-Mail einfach.", "28px 0 0"));
+        String text = "Fast geschafft, " + o.firstName + ".\n\n"
+            + "Bestätige kurz deine E-Mail-Adresse – dann ist deine Reservierung für den " + event + "\n"
+            + "verbindlich und wir schicken dir die Zahlungsinformationen.\n"
+            + "Achtung: Das ist der VORBALL – nicht der Maturaball.\n\n"
+            + cta + ":\n" + link + "\n\n"
+            + hint + "\n\n"
+            + section("Deine Reservierung (" + o.referenceCode + ")")
+            + vorballPositionsText(o)
+            + "\n" + VORBALL_PICKUP_NOTE + "\n"
+            + "\nDu hast nichts reserviert? Dann ignoriere diese E-Mail einfach.\n"
+            + textFooter();
+        return new Content(VORBALL_VERIFY_SUBJECT + " (" + o.referenceCode + ")",
+            layout("E-Mail-Adresse bestätigen", "Ein Klick – dann ist deine Vorball-Reservierung " + o.referenceCode
+                + " verbindlich.", List.of(html)),
+            text, List.of());
+    }
+
+    /** Vorball mail 2 (after the confirmation): payment details (with GiroCode) and deadline, pickup rule. */
     public Content vorballConfirmation(VorballOrder o) {
         String venue = config.vorball().venue();
         String purpose = VorballService.purpose(o);
@@ -358,7 +403,8 @@ public class MailTemplates {
         String event = "Vorball am " + vorballDay() + " im " + venue;
         String html = card(vorballBadge()
             + h1("Danke, " + esc(o.firstName) + ".")
-            + p("Deine Reservierung für den <b style=\"color:" + INK + "\">" + esc(event) + "</b> ist eingegangen. "
+            + p("Deine E-Mail-Adresse ist bestätigt – deine Reservierung für den <b style=\"color:" + INK + "\">"
+                + esc(event) + "</b> ist verbindlich. "
                 + "Achtung: Das ist der <b style=\"color:" + INK + "\">Vorball</b> – nicht der Maturaball.")
             + muted("Reservierung " + esc(o.referenceCode), "0 0 6px")
             + label("Deine Karten")
@@ -372,7 +418,7 @@ public class MailTemplates {
             + muted("Sobald deine Zahlung da ist, bekommst du eine E-Mail – dann kannst du deine Karten an der HTL "
                 + "abholen. Bitte bring deine Reservierungsnummer mit.", "20px 0 0"));
         String text = "Danke, " + o.firstName + ".\n\n"
-            + "Deine Reservierung für den " + event + " ist eingegangen.\n"
+            + "Deine E-Mail-Adresse ist bestätigt – deine Reservierung für den " + event + " ist verbindlich.\n"
             + "Achtung: Das ist der VORBALL – nicht der Maturaball.\n\n"
             + "Reservierung: " + o.referenceCode + "\n\n"
             + section("Deine Karten")
@@ -393,7 +439,7 @@ public class MailTemplates {
             text, List.of(new InlineImage("zahlung.png", qr.png(pay.epcQrPayload()), "epc@maturaball")));
     }
 
-    /** Vorball mail 2: payment received, cards ready for pickup at HTL. */
+    /** Vorball mail 3: payment received, cards ready for pickup at HTL. */
     public Content vorballPaid(VorballOrder o) {
         String event = "Vorball am " + vorballDay() + " im " + config.vorball().venue();
         String html = card(vorballBadge()
